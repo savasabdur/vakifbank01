@@ -1,0 +1,2816 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <meta name="theme-color" content="#f59e0b">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+    <meta name="apple-mobile-web-app-title" content="Vakıfbank Optik">
+    <title>Vakıfbank Matematik Sınavı - Optik Form & Kamera Okuyucu (OMR)</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Google Fonts: Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    
+    <!-- SheetJS (Excel Okuma & Yazma) -->
+    <script src="https://cdn.jsdelivr.net/npm/xlsx@0.18.5/dist/xlsx.full.min.js"></script>
+    
+    <!-- jsPDF & AutoTable (PDF Raporlama) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.8.2/jspdf.plugin.autotable.min.js"></script>
+
+    <!-- PDF.js (Cevap Anahtarı PDF Okuma) -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+
+    <!-- Chart.js (Çoklu Yıl Performans Grafikleri) -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <!-- Dinamik PWA Manifest ve Service Worker (Chrome 'Yükle' Özelliği İçin) -->
+    <script>
+        (function initPWA() {
+            const iconSvg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><rect width="512" height="512" rx="112" fill="#f59e0b"/><rect x="36" y="36" width="440" height="440" rx="88" fill="none" stroke="#0f172a" stroke-width="24"/><text x="256" y="315" font-family="Arial, sans-serif" font-size="220" font-weight="900" fill="#0f172a" text-anchor="middle">VB</text></svg>`;
+            const iconUrl = 'data:image/svg+xml;base64,' + btoa(iconSvg);
+
+            const manifest = {
+                name: 'Vakıfbank Optik Değerlendirme',
+                short_name: 'Vakıfbank Optik',
+                description: 'Vakıfbank Matematik Sınavı Optik Üretici ve Kamera Okuyucu',
+                start_url: './',
+                scope: './',
+                display: 'standalone',
+                background_color: '#f8fafc',
+                theme_color: '#f59e0b',
+                icons: [
+                    { src: iconUrl, sizes: '192x192', type: 'image/svg+xml', purpose: 'any maskable' },
+                    { src: iconUrl, sizes: '512x512', type: 'image/svg+xml', purpose: 'any maskable' }
+                ]
+            };
+
+            const manifestBlob = new Blob([JSON.stringify(manifest)], { type: 'application/manifest+json' });
+            const manifestLink = document.createElement('link');
+            manifestLink.rel = 'manifest';
+            manifestLink.href = URL.createObjectURL(manifestBlob);
+            document.head.appendChild(manifestLink);
+
+            if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+                const swCode = `
+                    self.addEventListener('install', (e) => self.skipWaiting());
+                    self.addEventListener('activate', (e) => e.waitUntil(self.clients.claim()));
+                    self.addEventListener('fetch', (e) => e.respondWith(fetch(e.request).catch(() => caches.match(e.request))));
+                `;
+                const swBlob = new Blob([swCode], { type: 'application/javascript' });
+                navigator.serviceWorker.register(URL.createObjectURL(swBlob)).catch(() => {});
+            }
+        })();
+    </script>
+
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #f8fafc;
+            color: #0f172a;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        /* Optik Form Tasarım ve Yazdırma Stilleri */
+        .omr-sheet {
+            width: 190mm;
+            height: 132mm;
+            border: 1.5px solid #cbd5e1;
+            background: #ffffff;
+            position: relative;
+            box-sizing: border-box;
+            padding: 6mm 8mm;
+            margin: 0 auto 8mm auto;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            page-break-inside: avoid;
+            break-inside: avoid;
+        }
+
+        /* 4 Köşe Hizalama İşaretleri (Fiducial Markers) */
+        .fiducial {
+            position: absolute;
+            width: 5.5mm;
+            height: 5.5mm;
+            background-color: #000000;
+            z-index: 10;
+        }
+        .fiducial-tl { top: 4mm; left: 4mm; }
+        .fiducial-tr { top: 4mm; right: 4mm; }
+        .fiducial-bl { bottom: 4mm; left: 4mm; }
+        .fiducial-br { bottom: 4mm; right: 4mm; }
+
+        /* Baloncuk (Bubble) Stilleri */
+        .omr-bubble {
+            width: 4.6mm;
+            height: 4.6mm;
+            border: 1.3px solid #1e293b;
+            border-radius: 50%;
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            font-size: 7.5pt;
+            font-weight: 600;
+            color: #334155;
+            line-height: 1;
+        }
+
+        /* İkili (Binary) Öğrenci ID Kutucukları */
+        .id-bit-box {
+            width: 4.2mm;
+            height: 4.2mm;
+            border: 1.2px solid #000;
+            display: inline-block;
+        }
+        .id-bit-box.filled {
+            background-color: #000;
+        }
+
+        /* Yazdırma (@media print) Kuralları */
+        @media print {
+            body {
+                background: #ffffff !important;
+                margin: 0 !important;
+                padding: 0 !important;
+            }
+            .no-print {
+                display: none !important;
+            }
+            #print-area {
+                display: block !important;
+                width: 100% !important;
+                margin: 0 !important;
+                padding: 0 !important;
+            }
+            .omr-sheet {
+                border: 1px dashed #94a3b8;
+                margin: 0 auto 4mm auto !important;
+                box-shadow: none !important;
+            }
+            .page-break {
+                page-break-after: always;
+                break-after: page;
+            }
+        }
+
+        /* Mobil Önizleme Ölçeklendirme */
+        @media screen and (max-width: 768px) {
+            .omr-preview-wrapper {
+                overflow-x: auto;
+                padding-bottom: 12px;
+            }
+        }
+    </style>
+</head>
+<body class="min-h-screen flex flex-col">
+
+    <!-- Üst Bilgi Çubuğu (Header) -->
+    <header class="no-print bg-gradient-to-r from-amber-500 via-yellow-500 to-amber-600 text-slate-950 shadow-md sticky top-0 z-40">
+        <div class="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between">
+            <div class="flex items-center gap-2.5">
+                <div class="bg-slate-900/10 p-2 rounded-xl backdrop-blur-sm">
+                    <i data-lucide="scan-line" class="w-6 h-6 text-slate-900"></i>
+                </div>
+                <div>
+                    <h1 class="font-extrabold text-base sm:text-lg leading-tight text-slate-950">Vakıfbank Optik Değerlendirme Sistemi</h1>
+                    <p class="text-xs text-slate-800 font-medium">Vakıfbank Matematik Sınavı — Optik Üretici & Kamera Okuyucu</p>
+                </div>
+            </div>
+            <div class="flex items-center gap-2">
+                <span id="header-stats" class="hidden sm:inline-flex items-center gap-1.5 bg-slate-900/15 px-3 py-1.5 rounded-full text-xs font-bold text-slate-950">
+                    <i data-lucide="users" class="w-3.5 h-3.5"></i>
+                    <span id="scanned-count-badge">0 Okunan</span>
+                </span>
+                <button onclick="openKeyModal()" class="bg-slate-900 text-amber-400 hover:bg-slate-800 active:scale-95 transition px-3 py-2 rounded-xl text-xs font-bold flex items-center gap-1.5 shadow-xs">
+                    <i data-lucide="key-round" class="w-4 h-4"></i>
+                    <span class="hidden sm:inline">Cevap Anahtarı</span>
+                </button>
+            </div>
+        </div>
+
+        <!-- Sekme Navigasyonu -->
+        <nav class="max-w-6xl mx-auto px-2 pb-2 grid grid-cols-3 gap-1.5">
+            <button onclick="switchTab('generator')" id="tab-btn-generator" class="tab-btn bg-slate-900 text-amber-400 font-bold py-2.5 px-2 rounded-xl text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-sm transition">
+                <i data-lucide="printer" class="w-4 h-4"></i>
+                <span>1. Optik Hazırla</span>
+            </button>
+            <button onclick="switchTab('scanner')" id="tab-btn-scanner" class="tab-btn bg-slate-900/10 hover:bg-slate-900/20 text-slate-950 font-bold py-2.5 px-2 rounded-xl text-xs sm:text-sm flex items-center justify-center gap-1.5 transition">
+                <i data-lucide="camera" class="w-4 h-4"></i>
+                <span>2. Kamera Oku</span>
+            </button>
+            <button onclick="switchTab('results')" id="tab-btn-results" class="tab-btn bg-slate-900/10 hover:bg-slate-900/20 text-slate-950 font-bold py-2.5 px-2 rounded-xl text-xs sm:text-sm flex items-center justify-center gap-1.5 transition">
+                <i data-lucide="trophy" class="w-4 h-4"></i>
+                <span>3. Sonuç & Karneler (<span id="tab-result-count">0</span>)</span>
+            </button>
+        </nav>
+
+        <!-- 2016'dan İtibaren Yıl Seçim & Genel Değerlendirme Şeridi -->
+        <div class="max-w-6xl mx-auto px-2 pb-2.5 flex items-center gap-1.5 overflow-x-auto">
+            <span class="text-[11px] font-extrabold text-slate-950 bg-white/60 px-2.5 py-1 rounded-lg shrink-0 flex items-center gap-1">
+                <i data-lucide="calendar" class="w-3.5 h-3.5"></i>
+                <span>Sınav Yılı:</span>
+            </span>
+            <div id="year-selector-buttons" class="flex items-center gap-1 shrink-0">
+                <!-- 2016+ yıl butonları JS ile oluşturulur -->
+            </div>
+            <button onclick="openMultiYearAnalytics()" id="multi-year-btn" class="ml-auto bg-slate-900 hover:bg-slate-800 text-amber-400 text-[11px] font-extrabold px-3 py-1.5 rounded-lg shrink-0 flex items-center gap-1.5 shadow-xs transition">
+                <i data-lucide="bar-chart-3" class="w-3.5 h-3.5"></i>
+                <span>Tüm Yılları Değerlendir & Grafik</span>
+            </button>
+        </div>
+    </header>
+
+    <!-- Bildirim Mesaj Kutusu (Toast / Alert yerine) -->
+    <div id="toast-container" class="no-print fixed bottom-5 left-1/2 -translate-x-1/2 z-50 w-[92%] max-w-md pointer-events-none flex flex-col gap-2"></div>
+
+    <!-- ANA İÇERİK ALANI -->
+    <main class="flex-1 max-w-6xl w-full mx-auto px-3 sm:px-4 py-4">
+
+        <!-- ========================================================= -->
+        <!-- SEKME 1: ÖĞRENCİ LİSTESİ & OPTİK FORM OLUŞTURUCU         -->
+        <!-- ========================================================= -->
+        <section id="section-generator" class="space-y-4">
+            <div class="no-print bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-6">
+                <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 pb-4 border-b border-slate-100">
+                    <div>
+                        <h2 class="text-lg font-bold text-slate-800 flex items-center gap-2">
+                            <i data-lucide="file-spreadsheet" class="w-5 h-5 text-orange-500"></i>
+                            Öğrenci Listesi & Otomatik Optik Üretimi
+                        </h2>
+                        <p class="text-xs sm:text-sm text-slate-500 mt-0.5">
+                            Excel dosyası yükleyin veya öğrenci ad-soyadlarını alt alta yapıştırın. Her A4 sayfasına 2 optik form sığacak şekilde otomatik hazırlanır.
+                        </p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <label class="cursor-pointer bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white text-xs sm:text-sm font-semibold px-4 py-2.5 rounded-xl flex items-center gap-2 shadow-sm transition">
+                            <i data-lucide="upload" class="w-4 h-4"></i>
+                            <span>Excel (.xlsx / .csv) Yükle</span>
+                            <input type="file" id="excel-upload" accept=".xlsx,.xls,.csv" class="hidden" onchange="handleExcelUpload(event)">
+                        </label>
+                        <button onclick="downloadSampleExcel()" class="bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold px-3 py-2.5 rounded-xl flex items-center gap-1.5 transition">
+                            <i data-lucide="download" class="w-4 h-4"></i>
+                            <span>Örnek Excel</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 mt-4">
+                    <!-- Sol: İsim Giriş Alanı & Bireysel Katılım Düzenleme -->
+                    <div class="lg:col-span-1 space-y-3">
+                        <div class="flex items-center justify-between">
+                            <label for="student-names-input" class="text-xs font-bold uppercase tracking-wider text-slate-600">
+                                Katılan Öğrenci Listesi (<span id="student-count-label" class="text-orange-600">20</span>/<span id="student-total-label" class="text-slate-800">20</span>)
+                            </label>
+                            <button onclick="resetDefaultStudents()" class="text-xs text-orange-600 hover:underline font-medium">20 Örnek Yükle</button>
+                        </div>
+                        <textarea id="student-names-input" rows="6" oninput="syncStudentsFromTextarea()" placeholder="Her satıra bir Ad Soyad yazın...&#10;Örn:&#10;Ahmet Yılmaz&#10;Zeynep Kaya" class="w-full rounded-xl border border-slate-300 focus:border-orange-500 focus:ring-2 focus:ring-orange-200 p-3 text-sm text-slate-800 leading-relaxed"></textarea>
+                        <p class="text-[11px] text-slate-400">
+                            * İpucu: Excel'deki Ad Soyad sütununu kopyalayıp doğrudan yukarıdaki kutuya yapıştırabilirsiniz.
+                        </p>
+
+                        <!-- Öğrenci Düzenleme, Güncelleme ve Sınava Katılım Durumu Paneli -->
+                        <div class="bg-slate-50 border border-slate-200 rounded-xl p-3 space-y-2.5">
+                            <div class="flex items-center justify-between">
+                                <span class="text-xs font-extrabold text-slate-800 flex items-center gap-1.5">
+                                    <i data-lucide="user-check" class="w-4 h-4 text-orange-600"></i>
+                                    <span>Öğrenci Düzenle & Katılım</span>
+                                </span>
+                                <div class="flex items-center gap-1.5 text-[10px] font-bold">
+                                    <button type="button" onclick="setAllStudentsAttendance(true)" class="text-emerald-700 hover:underline">Tümü Katılır</button>
+                                    <span class="text-slate-300">|</span>
+                                    <button type="button" onclick="setAllStudentsAttendance(false)" class="text-rose-700 hover:underline">Tümü Pasif</button>
+                                </div>
+                            </div>
+
+                            <!-- Yeni Öğrenci Ekleme -->
+                            <div class="flex items-center gap-1.5">
+                                <input type="text" id="new-student-name-input" onkeydown="if(event.key==='Enter'){event.preventDefault();addSingleStudent();}" placeholder="Yeni öğrenci adı soyadı..." class="flex-1 bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs text-slate-800 focus:border-orange-500 focus:outline-none">
+                                <button type="button" onclick="addSingleStudent()" class="bg-slate-900 hover:bg-slate-800 text-amber-400 font-bold px-3 py-1.5 rounded-lg text-xs shrink-0 transition">
+                                    Ekle
+                                </button>
+                            </div>
+
+                            <!-- Bireysel Liste: Ad Güncelleme, Sınava Katılım Onayı, Silme -->
+                            <div id="student-management-list" class="max-h-52 overflow-y-auto divide-y divide-slate-200/80 bg-white rounded-lg border border-slate-200">
+                                <!-- Dinamik doldurulacak -->
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Sağ: Yazdırma Ayarları ve Özet -->
+                    <div class="lg:col-span-2 bg-slate-50 rounded-xl p-4 border border-slate-200/80 flex flex-col justify-between space-y-4">
+                        <div class="space-y-3">
+                            <h3 class="font-bold text-sm text-slate-800 flex items-center gap-2">
+                                <i data-lucide="info" class="w-4 h-4 text-amber-600"></i>
+                                Optik Form Özellikleri (Vakıfbank Matematik Sınavı Standardı)
+                            </h3>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+                                <div class="bg-white p-3 rounded-xl border border-slate-200">
+                                    <span class="font-bold text-slate-700 block mb-0.5">📐 Otomatik Akıllı Tanıma</span>
+                                    <span class="text-slate-500">Formun üstündeki siyah/beyaz barkod bitleri sayesinde kamera okuduğunda öğrenciyi otomatik tanır.</span>
+                                </div>
+                                <div class="bg-white p-3 rounded-xl border border-slate-200">
+                                    <span class="font-bold text-slate-700 block mb-0.5">📄 Ekonomik A4 Baskı</span>
+                                    <span class="text-slate-500">1 A4 sayfasına 2 adet optik form yerleşir. 20 öğrenci için sadece 10 sayfa çıktı alırsınız.</span>
+                                </div>
+                                <div class="bg-white p-3 rounded-xl border border-slate-200">
+                                    <span class="font-bold text-slate-700 block mb-0.5">🎯 Puanlama Kuralları</span>
+                                    <span class="text-slate-500">1-10. sorular <b>3p</b>, 11-20. sorular <b>4p</b>, 21-30. sorular <b>5p</b>. Her boş soru <b>+1p</b> kazandırır.</span>
+                                </div>
+                                <div class="bg-white p-3 rounded-xl border border-slate-200">
+                                    <span class="font-bold text-slate-700 block mb-0.5">✏️ İşaretleme Tavsiyesi</span>
+                                    <span class="text-slate-500">Öğrencilere baloncukların içini koyu kurşun veya tükenmez kalemle tamamen doldurmalarını söyleyin.</span>
+                                </div>
+                            </div>
+                        </div>
+
+                        <div class="pt-3 border-t border-slate-200 flex flex-col sm:flex-row items-center justify-between gap-3">
+                            <div class="text-xs text-slate-600">
+                                Hazır Form: <strong id="summary-form-count" class="text-slate-900">20 Adet</strong> (<strong id="summary-page-count" class="text-slate-900">10 Sayfa A4</strong>)
+                            </div>
+                            <button onclick="window.print()" class="w-full sm:w-auto bg-orange-600 hover:bg-orange-700 active:scale-95 text-white font-bold px-6 py-3 rounded-xl shadow-md flex items-center justify-center gap-2 transition">
+                                <i data-lucide="printer" class="w-5 h-5"></i>
+                                <span>Optikleri Yazdır / PDF Kaydet</span>
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- YAZDIRILABİLİR OPTİK FORMLAR ÖNİZLEME VE BASKI ALANI -->
+            <div class="no-print flex items-center justify-between px-1">
+                <h3 class="text-sm font-bold text-slate-700">Yazdırılacak Optik Form Önizlemesi</h3>
+                <span class="text-xs text-slate-500">A4 Dikey Modda Yazdırınız</span>
+            </div>
+
+            <div class="omr-preview-wrapper">
+                <div id="print-area" class="space-y-4">
+                    <!-- JavaScript ile dinamik olarak doldurulacak -->
+                </div>
+            </div>
+        </section>
+
+        <!-- ========================================================= -->
+        <!-- SEKME 2: KAMERA İLE OPTİK OKUMA & DOĞRULAMA              -->
+        <!-- ========================================================= -->
+        <section id="section-scanner" class="hidden space-y-4">
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-6 space-y-4">
+                <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-3">
+                    <div>
+                        <h2 class="text-lg font-bold text-slate-800 flex items-center gap-2">
+                            <i data-lucide="camera" class="w-5 h-5 text-orange-600"></i>
+                            Kamera ile Optik Form Okuyucu (<span id="scanner-active-year">2016</span>)
+                        </h2>
+                        <p class="text-xs sm:text-sm text-slate-500">
+                            4 siyah köşe işaretini çerçeveye hizalayıp okutun veya galeriden tekli/çoklu fotoğraf yükleyin.
+                        </p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <button type="button" onclick="startCamera()" class="bg-slate-900 hover:bg-slate-800 text-amber-400 text-xs font-bold px-3.5 py-2.5 rounded-xl flex items-center gap-1.5 transition">
+                            <i data-lucide="video" class="w-4 h-4"></i>
+                            <span>Kamerayı Aç</span>
+                        </button>
+                        <button type="button" onclick="toggleTorch()" class="bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-bold px-3 py-2.5 rounded-xl flex items-center gap-1.5 transition">
+                            <i data-lucide="flashlight" class="w-4 h-4"></i>
+                            <span>Flaş</span>
+                        </button>
+                        <label class="cursor-pointer bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3.5 py-2.5 rounded-xl flex items-center gap-1.5 transition">
+                            <i data-lucide="images" class="w-4 h-4"></i>
+                            <span>Fotoğraf / Seri Yükle</span>
+                            <input type="file" id="batch-image-upload" accept="image/*" multiple class="hidden" onchange="handleBatchImageUpload(event)">
+                        </label>
+                        <button type="button" onclick="simulateScan()" class="bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold px-3 py-2.5 rounded-xl flex items-center gap-1.5 transition">
+                            <i data-lucide="sparkles" class="w-4 h-4"></i>
+                            <span>Örnek Simülasyon Oku</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Canlı Kamera Alanı -->
+                <div id="camera-stage" class="space-y-3">
+                    <div class="relative bg-slate-950 rounded-2xl overflow-hidden aspect-[4/3] max-h-[420px] mx-auto w-full flex items-center justify-center border border-slate-800">
+                        <video id="camera-video" autoplay playsinline muted class="w-full h-full object-cover"></video>
+                        <canvas id="capture-canvas" class="hidden"></canvas>
+                        <div class="pointer-events-none absolute inset-5 border-2 border-dashed border-emerald-400/80 rounded-xl flex items-center justify-center">
+                            <span class="bg-slate-950/75 text-emerald-300 text-[11px] font-bold px-3 py-1 rounded-full">
+                                Optik Formu 4 Köşesinden Hizalayın
+                            </span>
+                        </div>
+                    </div>
+                    <div class="flex flex-wrap items-center justify-center gap-2.5">
+                        <button type="button" onclick="captureAndProcess()" class="bg-orange-600 hover:bg-orange-700 active:scale-95 text-white font-bold px-6 py-3 rounded-xl shadow-md flex items-center gap-2 transition">
+                            <i data-lucide="scan" class="w-5 h-5"></i>
+                            <span>Formu Tara ve Oku</span>
+                        </button>
+                        <button type="button" onclick="stopCamera()" class="bg-slate-200 hover:bg-slate-300 text-slate-800 font-semibold px-4 py-3 rounded-xl text-xs sm:text-sm transition">
+                            Kamerayı Kapat
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Okuma Sonrası Doğrulama ve Manuel Düzeltme Alanı -->
+                <div id="verification-stage" class="hidden space-y-4">
+                    <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
+                        <div class="bg-slate-50 border border-slate-200 rounded-2xl p-3 space-y-2">
+                            <div class="flex items-center justify-between">
+                                <span class="text-xs font-bold text-slate-700">İşlenmiş Optik Görüntü</span>
+                                <span class="text-[11px] text-slate-500">Yeşil: Doğru • Kırmızı: Yanlış • Sarı: Boş Cevap</span>
+                            </div>
+                            <canvas id="processed-canvas" class="w-full rounded-xl border border-slate-300 bg-white"></canvas>
+                            <div class="pt-1 flex items-center justify-between gap-3 text-xs">
+                                <label for="threshold-slider" class="font-semibold text-slate-600">
+                                    Kararma Hassasiyeti: <strong id="threshold-val">%38</strong>
+                                </label>
+                                <input type="range" id="threshold-slider" min="15" max="75" value="38" oninput="reprocessWithThreshold()" class="w-40 accent-orange-600">
+                            </div>
+                        </div>
+
+                        <div class="bg-white border border-slate-200 rounded-2xl p-3.5 flex flex-col justify-between space-y-3">
+                            <div class="space-y-3">
+                                <div>
+                                    <label for="verified-student-select" class="block text-xs font-bold text-slate-600 mb-1">
+                                        Okunan Öğrenci
+                                    </label>
+                                    <select id="verified-student-select" class="w-full rounded-xl border border-slate-300 px-3 py-2 text-sm font-bold text-slate-800 bg-slate-50"></select>
+                                </div>
+
+                                <div class="grid grid-cols-4 gap-2 text-center">
+                                    <div class="bg-emerald-50 border border-emerald-200 rounded-xl p-2">
+                                        <div class="text-[10px] font-bold text-emerald-700">DOĞRU</div>
+                                        <div id="verify-correct" class="text-base font-extrabold text-emerald-800">0</div>
+                                    </div>
+                                    <div class="bg-rose-50 border border-rose-200 rounded-xl p-2">
+                                        <div class="text-[10px] font-bold text-rose-700">YANLIŞ</div>
+                                        <div id="verify-wrong" class="text-base font-extrabold text-rose-800">0</div>
+                                    </div>
+                                    <div class="bg-amber-50 border border-amber-200 rounded-xl p-2">
+                                        <div class="text-[10px] font-bold text-amber-700">BOŞ (+1p)</div>
+                                        <div id="verify-blank" class="text-base font-extrabold text-amber-800">0</div>
+                                    </div>
+                                    <div class="bg-slate-900 border border-slate-900 rounded-xl p-2">
+                                        <div class="text-[10px] font-bold text-amber-400">PUAN</div>
+                                        <div id="verify-score" class="text-base font-extrabold text-white">0</div>
+                                    </div>
+                                </div>
+
+                                <div id="manual-answers-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-64 overflow-y-auto pr-1"></div>
+                            </div>
+
+                            <div class="pt-2 border-t border-slate-100 flex flex-wrap items-center justify-between gap-2">
+                                <button type="button" onclick="saveAsAnswerKeyFromScan()" class="bg-amber-100 hover:bg-amber-200 text-amber-950 font-bold px-3 py-2.5 rounded-xl text-xs transition">
+                                    Cevap Anahtarı Yap
+                                </button>
+                                <div class="flex items-center gap-2">
+                                    <button type="button" onclick="resetScanner()" class="bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold px-3.5 py-2.5 rounded-xl text-xs transition">
+                                        İptal
+                                    </button>
+                                    <button type="button" onclick="saveVerifiedResult()" class="bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-4 py-2.5 rounded-xl text-xs shadow-sm transition">
+                                        Sonucu Kaydet & Sırala
+                                    </button>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </section>
+
+        <!-- ========================================================= -->
+        <!-- SEKME 3: SONUÇ LİSTESİ, KARNE PDF & WHATSAPP PAYLAŞIM     -->
+        <!-- ========================================================= -->
+        <section id="section-results" class="hidden space-y-4">
+            <div class="bg-white rounded-2xl shadow-sm border border-slate-200 p-4 sm:p-6 space-y-4">
+                <div class="flex flex-col md:flex-row md:items-center justify-between gap-3 border-b border-slate-100 pb-4">
+                    <div>
+                        <h2 class="text-lg font-bold text-slate-800 flex items-center gap-2">
+                            <i data-lucide="trophy" class="w-5 h-5 text-amber-500"></i>
+                            Sınav Sonuç Sıralaması & Bireysel Karneler (<span id="results-active-year">2016</span>)
+                        </h2>
+                        <p class="text-xs sm:text-sm text-slate-500">
+                            Yüksek puandan düşük puana otomatik sıralanır. Tek tek veya toplu PDF karne indirebilir, WhatsApp'tan velilere gönderebilirsiniz.
+                        </p>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-2">
+                        <button type="button" onclick="exportResultsPDF()" class="bg-slate-900 hover:bg-slate-800 text-amber-400 text-xs font-bold px-3.5 py-2.5 rounded-xl flex items-center gap-1.5 transition">
+                            <i data-lucide="file-text" class="w-4 h-4"></i>
+                            <span>Sıralama PDF</span>
+                        </button>
+                        <button type="button" onclick="exportAllIndividualPDFs()" class="bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold px-3.5 py-2.5 rounded-xl flex items-center gap-1.5 transition">
+                            <i data-lucide="files" class="w-4 h-4"></i>
+                            <span>Tüm Bireysel Karneler (PDF)</span>
+                        </button>
+                        <button type="button" onclick="exportResultsExcel()" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3.5 py-2.5 rounded-xl flex items-center gap-1.5 transition">
+                            <i data-lucide="sheet" class="w-4 h-4"></i>
+                            <span>Excel İndir</span>
+                        </button>
+                        <button type="button" onclick="exportBackupJSON()" class="bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold px-3 py-2.5 rounded-xl flex items-center gap-1.5 transition">
+                            <i data-lucide="save" class="w-4 h-4"></i>
+                            <span>Yedek İndir</span>
+                        </button>
+                        <label class="cursor-pointer bg-slate-100 hover:bg-slate-200 text-slate-800 text-xs font-bold px-3 py-2.5 rounded-xl flex items-center gap-1.5 transition">
+                            <i data-lucide="folder-open" class="w-4 h-4"></i>
+                            <span>Yedek Yükle</span>
+                            <input type="file" id="backup-upload-input" accept=".json,application/json" class="hidden" onchange="importBackupJSON(event)">
+                        </label>
+                        <button type="button" onclick="clearAllResults()" class="bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs font-bold px-3 py-2.5 rounded-xl flex items-center gap-1.5 transition">
+                            <i data-lucide="trash-2" class="w-4 h-4"></i>
+                            <span>Listeyi Temizle</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Özet İstatistik Kartları -->
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div class="bg-slate-50 border border-slate-200 rounded-xl p-3.5">
+                        <div class="text-xs font-semibold text-slate-500">Okunan Öğrenci Sayısı</div>
+                        <div id="stat-total-students" class="text-xl font-extrabold text-slate-900 mt-0.5">0</div>
+                    </div>
+                    <div class="bg-emerald-50/70 border border-emerald-200 rounded-xl p-3.5">
+                        <div class="text-xs font-semibold text-emerald-700">En Yüksek Puan</div>
+                        <div id="stat-max-score" class="text-xl font-extrabold text-emerald-900 mt-0.5">-</div>
+                    </div>
+                    <div class="bg-amber-50/70 border border-amber-200 rounded-xl p-3.5">
+                        <div class="text-xs font-semibold text-amber-700">Sınıf Ortalaması</div>
+                        <div id="stat-avg-score" class="text-xl font-extrabold text-amber-900 mt-0.5">-</div>
+                    </div>
+                </div>
+
+                <!-- Veli WhatsApp Mesaj Şablonu -->
+                <div class="bg-emerald-50/50 border border-emerald-200/80 rounded-xl p-3 space-y-2">
+                    <div class="flex items-center justify-between gap-2">
+                        <label for="whatsapp-template-input" class="text-xs font-bold text-emerald-900">
+                            Veli WhatsApp Mesaj Şablonu ({AD_SOYAD}, {PUAN}, {SIRA}, {TOPLAM}, {DOGRU}, {YANLIS}, {BOS})
+                        </label>
+                        <button type="button" onclick="resetWhatsappTemplate()" class="text-[11px] font-bold text-emerald-700 hover:underline">
+                            Varsayılana Dön
+                        </button>
+                    </div>
+                    <textarea id="whatsapp-template-input" rows="2" oninput="saveWhatsappTemplate()" class="w-full rounded-lg border border-emerald-200 bg-white px-3 py-2 text-xs text-slate-800"></textarea>
+                </div>
+
+                <!-- Sıralı Sonuç Tablosu -->
+                <div class="overflow-x-auto rounded-xl border border-slate-200">
+                    <table class="w-full text-left border-collapse text-xs sm:text-sm">
+                        <thead>
+                            <tr class="bg-slate-900 text-amber-400 uppercase tracking-wider">
+                                <th class="py-3 px-3 font-bold text-center w-14">Sıra</th>
+                                <th class="py-3 px-3 font-bold">Öğrenci Adı Soyadı</th>
+                                <th class="py-3 px-3 font-bold text-center">Doğru</th>
+                                <th class="py-3 px-3 font-bold text-center">Yanlış</th>
+                                <th class="py-3 px-3 font-bold text-center">Boş (+1p)</th>
+                                <th class="py-3 px-3 font-bold text-center">Puan</th>
+                                <th class="py-3 px-3 font-bold text-right">İşlemler</th>
+                            </tr>
+                        </thead>
+                        <tbody id="results-table-body" class="divide-y divide-slate-100"></tbody>
+                    </table>
+                </div>
+            </div>
+        </section>
+    </main>
+
+    <!-- ========================================================= -->
+    <!-- CEVAP ANAHTARI MODALI                                      -->
+    <!-- ========================================================= -->
+    <div id="key-modal" class="no-print hidden fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-center justify-center p-3">
+        <div class="bg-white rounded-2xl max-w-4xl w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+            <div class="p-4 border-b border-slate-200 flex items-center justify-between bg-slate-900 text-white">
+                <div>
+                    <h3 class="font-extrabold text-sm sm:text-base text-amber-400">30 Soruluk Cevap Anahtarı (<span id="key-modal-year">2016</span>)</h3>
+                    <p class="text-xs text-slate-300">Şıklara tıklayarak güncelleyebilir veya PDF dosyasından otomatik yükleyebilirsiniz.</p>
+                </div>
+                <button type="button" onclick="closeKeyModal()" class="p-2 rounded-xl hover:bg-slate-800 text-slate-300">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <div class="p-4 overflow-y-auto space-y-4">
+                <div class="flex flex-wrap items-center justify-between gap-2 bg-slate-50 border border-slate-200 rounded-xl p-3">
+                    <label class="cursor-pointer bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold px-3.5 py-2 rounded-xl flex items-center gap-1.5 transition">
+                        <i data-lucide="file-up" class="w-4 h-4"></i>
+                        <span>Cevap Anahtarı PDF Yükle</span>
+                        <input type="file" id="answer-key-pdf-input" accept="application/pdf,.pdf" class="hidden" onchange="handleAnswerKeyPDFUpload(event)">
+                    </label>
+                    <button type="button" onclick="resetDefaultAnswerKey()" class="bg-amber-100 hover:bg-amber-200 text-amber-950 text-xs font-bold px-3.5 py-2 rounded-xl transition">
+                        Varsayılan Anahtarı Yükle
+                    </button>
+                </div>
+
+                <div id="answer-key-grid" class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs"></div>
+            </div>
+
+            <div class="p-3.5 border-t border-slate-200 bg-slate-50 flex justify-end">
+                <button type="button" onclick="closeKeyModal()" class="bg-slate-900 hover:bg-slate-800 text-amber-400 font-bold px-5 py-2 rounded-xl text-xs sm:text-sm">
+                    Tamam
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- ÖĞRENCİ KARNE DETAY MODALI                                -->
+    <!-- ========================================================= -->
+    <div id="detail-modal" class="no-print hidden fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-center justify-center p-3">
+        <div class="bg-white rounded-2xl max-w-3xl w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+            <div class="p-4 border-b border-slate-200 flex items-center justify-between bg-slate-900 text-white">
+                <div>
+                    <h3 id="detail-student-name" class="font-extrabold text-sm sm:text-base text-amber-400">Öğrenci Karnesi</h3>
+                    <p id="detail-student-summary" class="text-xs text-slate-300"></p>
+                </div>
+                <button type="button" onclick="closeDetailModal()" class="p-2 rounded-xl hover:bg-slate-800 text-slate-300">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <div class="p-4 overflow-y-auto space-y-3">
+                <div class="flex flex-wrap items-center justify-end gap-2">
+                    <button type="button" id="detail-wa-btn" class="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3.5 py-2 rounded-xl flex items-center gap-1.5 transition">
+                        <i data-lucide="send" class="w-4 h-4"></i>
+                        <span>WhatsApp Gönder</span>
+                    </button>
+                    <button type="button" id="detail-pdf-btn" class="bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-bold px-3.5 py-2 rounded-xl flex items-center gap-1.5 transition">
+                        <i data-lucide="file-down" class="w-4 h-4"></i>
+                        <span>Karne PDF İndir</span>
+                    </button>
+                </div>
+
+                <div id="detail-questions-list" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2 text-xs"></div>
+            </div>
+
+            <div class="p-3.5 border-t border-slate-200 bg-slate-50 flex justify-end">
+                <button type="button" onclick="closeDetailModal()" class="bg-slate-900 hover:bg-slate-800 text-amber-400 font-bold px-5 py-2 rounded-xl text-xs sm:text-sm">
+                    Kapat
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- TÜM YILLAR GENEL DEĞERLENDİRME & GRAFİK MODALI           -->
+    <!-- ========================================================= -->
+    <div id="multi-year-modal" class="no-print hidden fixed inset-0 z-50 bg-black/65 backdrop-blur-xs flex items-center justify-center p-3">
+        <div class="bg-white rounded-2xl max-w-4xl w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+            <div class="p-4 border-b border-slate-200 flex items-center justify-between bg-slate-900 text-white">
+                <div class="flex items-center gap-2.5">
+                    <div class="bg-amber-500/20 text-amber-400 p-2 rounded-xl">
+                        <i data-lucide="bar-chart-3" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                        <h3 class="font-extrabold text-sm sm:text-base">2016 - Günümüz Tüm Yıllar Değerlendirme & Grafik Analizi</h3>
+                        <p class="text-xs text-slate-300">Hafızadaki tüm sınav yıllarının ortalama, en yüksek puan ve öğrenci gelişim grafikleri</p>
+                    </div>
+                </div>
+                <button onclick="closeMultiYearModal()" class="p-2 rounded-xl hover:bg-slate-800 text-slate-300">
+                    <i data-lucide="x" class="w-5 h-5"></i>
+                </button>
+            </div>
+
+            <div class="p-4 overflow-y-auto space-y-5">
+                <!-- Yıllara Göre Ortalama ve En Yüksek Puan Grafiği -->
+                <div class="bg-slate-50 border border-slate-200 rounded-2xl p-4">
+                    <h4 class="text-xs font-extrabold uppercase tracking-wider text-slate-700 mb-3">Yıllara Göre Sınıf Ortalaması & En Yüksek Puan</h4>
+                    <div class="relative h-60 w-full">
+                        <canvas id="yearly-averages-chart"></canvas>
+                    </div>
+                </div>
+
+                <!-- Öğrenci Bazlı Çoklu Yıl Gelişim Grafiği -->
+                <div class="bg-slate-50 border border-slate-200 rounded-2xl p-4 space-y-3">
+                    <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                        <h4 class="text-xs font-extrabold uppercase tracking-wider text-slate-700">Öğrenci Bazlı Yıllık Puan Gelişimi</h4>
+                        <select id="analytics-student-select" onchange="renderStudentTrendChart()" class="bg-white border border-slate-300 rounded-xl px-3 py-1.5 text-xs font-bold text-slate-800">
+                            <!-- Dinamik doldurulacak -->
+                        </select>
+                    </div>
+                    <div class="relative h-56 w-full">
+                        <canvas id="student-trend-chart"></canvas>
+                    </div>
+                </div>
+
+                <!-- Yıllık Özet Tablosu -->
+                <div class="overflow-x-auto rounded-xl border border-slate-200">
+                    <table class="w-full text-left border-collapse text-xs sm:text-sm">
+                        <thead>
+                            <tr class="bg-slate-100 text-slate-700 uppercase tracking-wider border-b border-slate-200">
+                                <th class="py-2.5 px-3 font-bold">Sınav Yılı</th>
+                                <th class="py-2.5 px-3 font-bold text-center">Katılan Öğrenci</th>
+                                <th class="py-2.5 px-3 font-bold text-center">En Yüksek</th>
+                                <th class="py-2.5 px-3 font-bold text-center">Ortalama</th>
+                                <th class="py-2.5 px-3 font-bold text-right">İşlem</th>
+                            </tr>
+                        </thead>
+                        <tbody id="multi-year-summary-body" class="divide-y divide-slate-100">
+                            <!-- Dinamik doldurulacak -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+            <div class="p-3.5 border-t border-slate-200 bg-slate-50 flex items-center justify-between">
+                <span class="text-xs text-slate-500">Her yılın sonuçları tarayıcı hafızasında ayrı ayrı saklanır.</span>
+                <button onclick="closeMultiYearModal()" class="bg-slate-900 hover:bg-slate-800 text-amber-400 font-bold px-5 py-2 rounded-xl text-xs sm:text-sm">
+                    Kapat
+                </button>
+            </div>
+        </div>
+    </div>
+
+    <!-- ========================================================= -->
+    <!-- JAVASCRIPT UYGULAMA MANTIĞI                              -->
+    <!-- ========================================================= -->
+    <script>
+        // 1. VARSAYILAN VERİLER VE DURUM (STATE)
+        const DEFAULT_STUDENTS = [
+            "Ahmet Yılmaz", "Zeynep Kaya", "Mehmet Demir", "Elif Çelik", "Mustafa Şahin",
+            "Defne Yıldız", "Kerem Öztürk", "Ecrin Aydın", "Ömer Arslan", "Azra Doğan",
+            "Emir Kılıç", "Nehir Aslan", "Yusuf Çetin", "Eylül Kara", "Miraç Koç",
+            "Asya Kurt", "Çınar Özdemir", "Zümra Acar", "Eymen Şen", "Ada Polat"
+        ];
+
+        // Vakıfbank Matematik Sınavı 30 Soruluk Resmi Cevap Anahtarı
+        const DEFAULT_ANSWER_KEY = [
+            'C','E','A','C','E','B','D','C','C','B', // 1-10 (3 Puan)
+            'A','C','C','D','B','B','A','D','A','C', // 11-20 (4 Puan)
+            'D','B','D','B','B','D','D','E','C','E'  // 21-30 (5 Puan)
+        ];
+
+        const DEFAULT_WA_TEMPLATE = 'Sayın Veli, {AD_SOYAD} adlı öğrencimizin Vakıfbank Matematik Sınavı sonucu: {PUAN} Puan (Sıralama: {SIRA}/{TOPLAM}, Doğru: {DOGRU}, Yanlış: {YANLIS}, Boş: {BOS}). Detaylı sınav karnesi ektedir.';
+
+        const START_YEAR = 2016;
+        const CURRENT_YEAR = Math.max(2026, new Date().getFullYear());
+        const EXAM_YEARS = [];
+        for (let y = START_YEAR; y <= CURRENT_YEAR; y++) {
+            EXAM_YEARS.push(y);
+        }
+
+        // Her öğrenci: { name: string, attending: boolean }
+        let studentRecords = [];
+        // Aktif yıl ve yıllara göre hafıza: { [year]: { answerKey: string[], results: array } }
+        let activeYear = 2016;
+        let yearlyExamStore = {};
+        let answerKey = [...DEFAULT_ANSWER_KEY];
+        let results = []; // Aktif yıla ait sonuçlar: { id, studentIndex, name, answers: [], correct, wrong, blank, score }
+        let videoStream = null;
+        let lastCapturedImage = null;
+        let currentDetectedAnswers = new Array(30).fill(null);
+        let yearlyAvgChartInstance = null;
+        let studentTrendChartInstance = null;
+
+        // PDF.js Worker Yapılandırması
+        if (window.pdfjsLib) {
+            pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+        }
+
+        // Sınava katılan öğrencilerin isim listesi (Optik form ve tarayıcı için)
+        function getAttendingStudents() {
+            return studentRecords.filter(s => s.attending !== false).map(s => s.name);
+        }
+
+        // 2. BAŞLANGIÇ YÜKLEMESİ
+        function syncYearLabels() {
+            const scannerYear = document.getElementById('scanner-active-year');
+            const resultsYear = document.getElementById('results-active-year');
+            const keyYear = document.getElementById('key-modal-year');
+            if (scannerYear) scannerYear.textContent = String(activeYear);
+            if (resultsYear) resultsYear.textContent = String(activeYear);
+            if (keyYear) keyYear.textContent = String(activeYear);
+        }
+
+        window.addEventListener('DOMContentLoaded', () => {
+            loadFromStorage();
+            syncYearLabels();
+            renderYearSelector();
+            renderStudentsTextarea();
+            renderStudentManagementList();
+            renderOpticalForms();
+            renderResultsTable();
+            lucide.createIcons();
+        });
+
+        function createEmptyYearStore() {
+            const store = {};
+            EXAM_YEARS.forEach(y => {
+                store[y] = {
+                    answerKey: [...DEFAULT_ANSWER_KEY],
+                    results: []
+                };
+            });
+            return store;
+        }
+
+        function loadFromStorage() {
+            try {
+                const savedRecords = localStorage.getItem('vakifbank_student_records');
+                const savedStudents = localStorage.getItem('vakifbank_students');
+                const savedYearlyStore = localStorage.getItem('vakifbank_yearly_store');
+                const savedActiveYear = parseInt(localStorage.getItem('vakifbank_active_year'), 10);
+                const savedKey = localStorage.getItem('vakifbank_answer_key');
+                const savedResults = localStorage.getItem('vakifbank_results');
+                const savedWaTemplate = localStorage.getItem('vakifbank_wa_template');
+
+                if (savedRecords) {
+                    const parsed = JSON.parse(savedRecords);
+                    studentRecords = Array.isArray(parsed) ? parsed.map(item => ({
+                        name: String(item.name || '').trim(),
+                        attending: item.attending !== false
+                    })).filter(item => item.name.length > 0) : [];
+                } else if (savedStudents) {
+                    const names = JSON.parse(savedStudents);
+                    studentRecords = Array.isArray(names) ? names.map(n => ({ name: String(n).trim(), attending: true })).filter(n => n.name) : [];
+                } else {
+                    studentRecords = DEFAULT_STUDENTS.map(name => ({ name, attending: true }));
+                }
+
+                yearlyExamStore = createEmptyYearStore();
+                if (savedYearlyStore) {
+                    const parsedStore = JSON.parse(savedYearlyStore);
+                    EXAM_YEARS.forEach(y => {
+                        if (parsedStore[y]) {
+                            yearlyExamStore[y] = {
+                                answerKey: Array.isArray(parsedStore[y].answerKey) && parsedStore[y].answerKey.length === 30
+                                    ? parsedStore[y].answerKey
+                                    : [...DEFAULT_ANSWER_KEY],
+                                results: Array.isArray(parsedStore[y].results) ? parsedStore[y].results : []
+                            };
+                        }
+                    });
+                }
+
+                activeYear = EXAM_YEARS.includes(savedActiveYear) ? savedActiveYear : 2016;
+
+                // Geriye dönük uyumluluk: eğer aktif yıl boşsa ve eski tekil kayıtlar varsa 2016'ya aktar
+                if (
+                    yearlyExamStore[activeYear].results.length === 0 &&
+                    savedResults &&
+                    activeYear === 2016
+                ) {
+                    const oldRes = JSON.parse(savedResults);
+                    if (Array.isArray(oldRes) && oldRes.length > 0) {
+                        yearlyExamStore[2016].results = oldRes;
+                    }
+                }
+                if (savedKey && !savedYearlyStore) {
+                    const oldKey = JSON.parse(savedKey);
+                    if (Array.isArray(oldKey) && oldKey.length === 30) {
+                        yearlyExamStore[2016].answerKey = oldKey;
+                    }
+                }
+
+                answerKey = [...yearlyExamStore[activeYear].answerKey];
+                results = [...yearlyExamStore[activeYear].results];
+
+                const waInput = document.getElementById('whatsapp-template-input');
+                if (waInput) {
+                    waInput.value = savedWaTemplate || DEFAULT_WA_TEMPLATE;
+                }
+            } catch (e) {
+                studentRecords = DEFAULT_STUDENTS.map(name => ({ name, attending: true }));
+                yearlyExamStore = createEmptyYearStore();
+                activeYear = 2016;
+                answerKey = [...DEFAULT_ANSWER_KEY];
+                results = [];
+            }
+        }
+
+        function saveWhatsappTemplate() {
+            const val = document.getElementById('whatsapp-template-input').value;
+            localStorage.setItem('vakifbank_wa_template', val);
+        }
+
+        function resetWhatsappTemplate() {
+            document.getElementById('whatsapp-template-input').value = DEFAULT_WA_TEMPLATE;
+            localStorage.setItem('vakifbank_wa_template', DEFAULT_WA_TEMPLATE);
+            showToast('Veli mesaj şablonu varsayılana döndürüldü.', 'success');
+        }
+
+        function saveToStorage() {
+            if (!yearlyExamStore[activeYear]) {
+                yearlyExamStore[activeYear] = { answerKey: [...DEFAULT_ANSWER_KEY], results: [] };
+            }
+            yearlyExamStore[activeYear].answerKey = [...answerKey];
+            yearlyExamStore[activeYear].results = [...results];
+
+            const attendingNames = getAttendingStudents();
+            localStorage.setItem('vakifbank_student_records', JSON.stringify(studentRecords));
+            localStorage.setItem('vakifbank_students', JSON.stringify(attendingNames));
+            localStorage.setItem('vakifbank_active_year', String(activeYear));
+            localStorage.setItem('vakifbank_yearly_store', JSON.stringify(yearlyExamStore));
+            localStorage.setItem('vakifbank_answer_key', JSON.stringify(answerKey));
+            localStorage.setItem('vakifbank_results', JSON.stringify(results));
+        }
+
+        // 2016'dan İtibaren Yıl Butonları
+        function renderYearSelector() {
+            const wrap = document.getElementById('year-selector-buttons');
+            if (!wrap) return;
+            wrap.innerHTML = EXAM_YEARS.map(yr => {
+                const count = (yearlyExamStore[yr] && yearlyExamStore[yr].results) ? yearlyExamStore[yr].results.length : 0;
+                const isActive = yr === activeYear;
+                const activeCls = isActive
+                    ? 'bg-slate-950 text-amber-400 border-slate-950 shadow-xs'
+                    : 'bg-white/85 hover:bg-white text-slate-900 border-slate-900/15';
+                return `
+                    <button type="button" onclick="selectExamYear(${yr})" class="border px-2.5 py-1 rounded-lg text-[11px] font-extrabold transition flex items-center gap-1 ${activeCls}">
+                        <span>${yr}</span>
+                        ${count > 0 ? `<span class="${isActive ? 'bg-amber-400 text-slate-950' : 'bg-amber-500/25 text-slate-900'} px-1.5 py-0.2 rounded-full text-[9px]">${count}</span>` : ''}
+                    </button>
+                `;
+            }).join('');
+        }
+
+        function selectExamYear(yr) {
+            if (!EXAM_YEARS.includes(yr)) return;
+            // Mevcut yılın verilerini hafızaya yaz
+            saveToStorage();
+
+            activeYear = yr;
+            if (!yearlyExamStore[activeYear]) {
+                yearlyExamStore[activeYear] = { answerKey: [...DEFAULT_ANSWER_KEY], results: [] };
+            }
+            answerKey = [...yearlyExamStore[activeYear].answerKey];
+            results = [...yearlyExamStore[activeYear].results];
+            localStorage.setItem('vakifbank_active_year', String(activeYear));
+
+            syncYearLabels();
+            renderYearSelector();
+            renderResultsTable();
+            showToast(`${activeYear} yılı sınav hafızasına geçildi (${results.length} kayıt).`, 'info');
+        }
+
+        // 3. BİLDİRİM (TOAST) YARDIMCISI
+        function showToast(message, type = 'info') {
+            const container = document.getElementById('toast-container');
+            const toast = document.createElement('div');
+            const colors = {
+                success: 'bg-emerald-600 text-white',
+                error: 'bg-rose-600 text-white',
+                warning: 'bg-amber-500 text-white',
+                info: 'bg-slate-800 text-white'
+            };
+            toast.className = `${colors[type] || colors.info} px-4 py-3 rounded-xl shadow-lg text-xs sm:text-sm font-semibold flex items-center justify-between gap-2 pointer-events-auto transition-all duration-300`;
+            toast.innerHTML = `<span>${message}</span>`;
+            container.appendChild(toast);
+            setTimeout(() => {
+                toast.style.opacity = '0';
+                setTimeout(() => toast.remove(), 300);
+            }, 3200);
+        }
+
+        // 4. SEKME GEÇİŞLERİ
+        function switchTab(tabName) {
+            ['generator', 'scanner', 'results'].forEach(t => {
+                const sec = document.getElementById(`section-${t}`);
+                const btn = document.getElementById(`tab-btn-${t}`);
+                if (t === tabName) {
+                    sec.classList.remove('hidden');
+                    btn.className = 'tab-btn bg-slate-900 text-amber-400 font-bold py-2.5 px-2 rounded-xl text-xs sm:text-sm flex items-center justify-center gap-1.5 shadow-sm transition';
+                } else {
+                    sec.classList.add('hidden');
+                    btn.className = 'tab-btn bg-slate-900/10 hover:bg-slate-900/20 text-slate-950 font-bold py-2.5 px-2 rounded-xl text-xs sm:text-sm flex items-center justify-center gap-1.5 transition';
+                }
+            });
+
+            if (tabName !== 'scanner') {
+                stopCamera();
+            }
+            if (tabName === 'results') {
+                renderResultsTable();
+            }
+        }
+
+        // =========================================================
+        // BÖLÜM 1: EXCEL OKUMA, ÖĞRENCİ YÖNETİMİ & OPTİK FORM OLUŞTURMA
+        // =========================================================
+        function renderStudentsTextarea() {
+            const attendingNames = getAttendingStudents();
+            document.getElementById('student-names-input').value = attendingNames.join('\n');
+            updateStudentCounters();
+        }
+
+        function updateStudentCounters() {
+            const attendingCount = getAttendingStudents().length;
+            const totalCount = studentRecords.length;
+            const pages = Math.ceil(attendingCount / 2);
+            document.getElementById('student-count-label').textContent = attendingCount;
+            const totalEl = document.getElementById('student-total-label');
+            if (totalEl) totalEl.textContent = totalCount;
+            document.getElementById('summary-form-count').textContent = `${attendingCount} Adet`;
+            document.getElementById('summary-page-count').textContent = `${pages} Sayfa A4`;
+        }
+
+        function syncStudentsFromTextarea() {
+            const raw = document.getElementById('student-names-input').value;
+            const newAttendingNames = raw.split(/\r?\n/).map(s => s.trim()).filter(s => s.length > 0);
+            const nonAttendingRecords = studentRecords.filter(s => s.attending === false);
+
+            studentRecords = [
+                ...newAttendingNames.map(name => {
+                    const existing = studentRecords.find(r => r.name.toLowerCase() === name.toLowerCase());
+                    return { name, attending: true };
+                }),
+                ...nonAttendingRecords.filter(r => !newAttendingNames.some(n => n.toLowerCase() === r.name.toLowerCase()))
+            ];
+
+            updateStudentCounters();
+            renderStudentManagementList();
+            saveToStorage();
+            renderOpticalForms();
+        }
+
+        function renderStudentManagementList() {
+            const listEl = document.getElementById('student-management-list');
+            if (!listEl) return;
+
+            if (studentRecords.length === 0) {
+                listEl.innerHTML = `<div class="p-3 text-center text-xs text-slate-400">Listede öğrenci bulunmuyor.</div>`;
+                return;
+            }
+
+            listEl.innerHTML = studentRecords.map((rec, idx) => {
+                const isAttending = rec.attending !== false;
+                return `
+                    <div class="flex items-center justify-between gap-2 px-2.5 py-1.5 text-xs ${isAttending ? 'bg-white' : 'bg-slate-100/80 text-slate-400'}">
+                        <label class="flex items-center gap-2 flex-1 min-w-0 cursor-pointer">
+                            <input type="checkbox" ${isAttending ? 'checked' : ''} onchange="toggleStudentAttendance(${idx}, this.checked)" class="w-4 h-4 rounded accent-emerald-600 cursor-pointer shrink-0">
+                            <span class="font-semibold truncate ${isAttending ? 'text-slate-800' : 'line-through text-slate-400'}">${escapeHtml(rec.name)}</span>
+                        </label>
+                        <div class="flex items-center gap-1 shrink-0">
+                            <span class="text-[10px] font-bold px-1.5 py-0.5 rounded ${isAttending ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-200 text-slate-600'}">
+                                ${isAttending ? 'Katılıyor' : 'Katılmıyor'}
+                            </span>
+                            <button type="button" onclick="editStudentName(${idx})" class="p-1 text-slate-500 hover:text-amber-700 hover:bg-amber-50 rounded" title="Ad Soyad Güncelle">
+                                <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                            </button>
+                            <button type="button" onclick="removeStudentRecord(${idx})" class="p-1 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded" title="Öğrenciyi Sil">
+                                <i data-lucide="trash-2" class="w-3.5 h-3.5"></i>
+                            </button>
+                        </div>
+                    </div>
+                `;
+            }).join('');
+            lucide.createIcons();
+        }
+
+        function addSingleStudent() {
+            const input = document.getElementById('new-student-name-input');
+            const name = (input.value || '').trim();
+            if (!name) {
+                showToast('Lütfen eklenecek öğrencinin adını soyadını yazın.', 'warning');
+                return;
+            }
+            studentRecords.push({ name, attending: true });
+            input.value = '';
+            renderStudentsTextarea();
+            renderStudentManagementList();
+            saveToStorage();
+            renderOpticalForms();
+            showToast(`${name} listeye eklendi (Sınava katılıyor).`, 'success');
+        }
+
+        function editStudentName(idx) {
+            const rec = studentRecords[idx];
+            if (!rec) return;
+            const listEl = document.getElementById('student-management-list');
+            const row = listEl && listEl.children[idx];
+            if (!row) return;
+
+            row.innerHTML = `
+                <div class="flex items-center gap-1.5 w-full py-0.5">
+                    <input type="text" id="inline-edit-input-${idx}" value="${escapeHtml(rec.name)}" onkeydown="if(event.key==='Enter'){confirmEditStudentName(${idx});}else if(event.key==='Escape'){renderStudentManagementList();}" class="flex-1 bg-amber-50 border border-amber-400 rounded px-2 py-1 text-xs font-semibold text-slate-900 focus:outline-none">
+                    <button type="button" onclick="confirmEditStudentName(${idx})" class="bg-emerald-600 hover:bg-emerald-700 text-white text-[11px] font-bold px-2 py-1 rounded">Kaydet</button>
+                    <button type="button" onclick="renderStudentManagementList()" class="bg-slate-200 hover:bg-slate-300 text-slate-700 text-[11px] font-bold px-2 py-1 rounded">İptal</button>
+                </div>
+            `;
+            const inp = document.getElementById(`inline-edit-input-${idx}`);
+            if (inp) {
+                inp.focus();
+                inp.select();
+            }
+        }
+
+        function confirmEditStudentName(idx) {
+            const rec = studentRecords[idx];
+            const inp = document.getElementById(`inline-edit-input-${idx}`);
+            if (!rec || !inp) return;
+            const updated = inp.value.trim();
+            if (!updated) {
+                showToast('Öğrenci adı boş bırakılamaz.', 'warning');
+                return;
+            }
+            const oldName = rec.name;
+            rec.name = updated;
+
+            // Mevcut sonuçlardaki adı da güncelle
+            results.forEach(r => {
+                if (r.name === oldName) r.name = updated;
+            });
+            EXAM_YEARS.forEach(y => {
+                if (yearlyExamStore[y] && Array.isArray(yearlyExamStore[y].results)) {
+                    yearlyExamStore[y].results.forEach(r => {
+                        if (r.name === oldName) r.name = updated;
+                    });
+                }
+            });
+
+            renderStudentsTextarea();
+            renderStudentManagementList();
+            saveToStorage();
+            renderOpticalForms();
+            renderResultsTable();
+            showToast(`"${oldName}" -> "${updated}" olarak güncellendi.`, 'success');
+        }
+
+        function toggleStudentAttendance(idx, checked) {
+            if (!studentRecords[idx]) return;
+            studentRecords[idx].attending = Boolean(checked);
+            renderStudentsTextarea();
+            renderStudentManagementList();
+            saveToStorage();
+            renderOpticalForms();
+            showToast(`${studentRecords[idx].name}: ${checked ? 'Sınava katılacak' : 'Sınava katılmayacak'} olarak işaretlendi.`, 'info');
+        }
+
+        function setAllStudentsAttendance(attendingValue) {
+            studentRecords.forEach(s => { s.attending = attendingValue; });
+            renderStudentsTextarea();
+            renderStudentManagementList();
+            saveToStorage();
+            renderOpticalForms();
+            showToast(attendingValue ? 'Tüm öğrenciler sınava katılıyor olarak işaretlendi.' : 'Tüm öğrenciler sınava katılmıyor olarak işaretlendi.', 'info');
+        }
+
+        function removeStudentRecord(idx) {
+            const rec = studentRecords[idx];
+            if (!rec) return;
+            studentRecords.splice(idx, 1);
+            renderStudentsTextarea();
+            renderStudentManagementList();
+            saveToStorage();
+            renderOpticalForms();
+            showToast(`${rec.name} listeden silindi.`, 'info');
+        }
+
+        function resetDefaultStudents() {
+            studentRecords = DEFAULT_STUDENTS.map(name => ({ name, attending: true }));
+            renderStudentsTextarea();
+            renderStudentManagementList();
+            saveToStorage();
+            renderOpticalForms();
+            showToast('20 örnek öğrenci listesi yüklendi.', 'success');
+        }
+
+        function handleExcelUpload(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const data = new Uint8Array(e.target.result);
+                    const workbook = XLSX.read(data, { type: 'array' });
+                    const firstSheet = workbook.Sheets[workbook.SheetNames[0]];
+                    const rows = XLSX.utils.sheet_to_json(firstSheet, { header: 1 });
+
+                    const extracted = [];
+                    rows.forEach((row, idx) => {
+                        if (!row || row.length === 0) return;
+                        let cellVal = String(row[0] || '').trim();
+                        if (!cellVal && row[1]) cellVal = String(row[1]).trim();
+                        const lower = cellVal.toLowerCase();
+                        if (idx === 0 && (lower.includes('ad') || lower.includes('isim') || lower.includes('öğrenci') || lower === 'no')) {
+                            return;
+                        }
+                        if (cellVal.length > 1) {
+                            extracted.push(cellVal);
+                        }
+                    });
+
+                    if (extracted.length === 0) {
+                        showToast('Excel dosyasında geçerli öğrenci adı bulunamadı.', 'error');
+                        return;
+                    }
+
+                    studentRecords = extracted.map(name => ({ name, attending: true }));
+                    renderStudentsTextarea();
+                    renderStudentManagementList();
+                    saveToStorage();
+                    renderOpticalForms();
+                    showToast(`${studentRecords.length} öğrenci Excel'den başarıyla yüklendi!`, 'success');
+                } catch (err) {
+                    console.error(err);
+                    showToast('Excel dosyası okunurken bir hata oluştu.', 'error');
+                }
+                event.target.value = '';
+            };
+            reader.readAsArrayBuffer(file);
+        }
+
+        function downloadSampleExcel() {
+            const wsData = [['Ad Soyad'], ...DEFAULT_STUDENTS.map(name => [name])];
+            const ws = XLSX.utils.aoa_to_sheet(wsData);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, 'Ogrenciler');
+            XLSX.writeFile(wb, 'Ornek_Ogrenci_Listesi.xlsx');
+        }
+
+        // Optik Form HTML Üreticisi (Sayfa başına 2 optik form, 4 köşe işaretli & 6 bit öğrenci ID'li)
+        function renderOpticalForms() {
+            const container = document.getElementById('print-area');
+            container.innerHTML = '';
+            const activeStudents = getAttendingStudents();
+
+            if (activeStudents.length === 0) {
+                container.innerHTML = `<div class="bg-white p-8 rounded-2xl text-center text-slate-500 text-sm border border-slate-200">Optik form oluşturmak için sınava katılan en az 1 öğrenci seçin veya ekleyin.</div>`;
+                return;
+            }
+            if (activeStudents.length > 63) {
+                container.innerHTML = `<div class="bg-amber-50 p-8 rounded-2xl text-center text-amber-800 text-sm border border-amber-200">Bu optik formun öğrenci kodu 6 bit olduğu için bir sınavda en fazla 63 öğrenci tanımlanabilir. Lütfen katılımcı listesini 63 veya altına indirin.</div>`;
+                showToast('Optik kimlik kodu en fazla 63 öğrenciyi destekliyor.', 'warning');
+                return;
+            }
+
+            activeStudents.forEach((studentName, index) => {
+                const studentId = index + 1;
+                const binaryBits = studentId.toString(2).padStart(6, '0').split('');
+
+                const sheet = document.createElement('div');
+                sheet.className = 'omr-sheet shadow-sm rounded-lg' + ((index % 2 === 1 && index !== activeStudents.length - 1) ? ' page-break' : '');
+                sheet.innerHTML = `
+                    <div class="fiducial fiducial-tl"></div>
+                    <div class="fiducial fiducial-tr"></div>
+                    <div class="fiducial fiducial-bl"></div>
+                    <div class="fiducial fiducial-br"></div>
+
+                    <div class="flex items-start justify-between border-b border-slate-300 pb-2">
+                        <div>
+                            <div class="flex items-center gap-2">
+                                <span class="text-xs font-extrabold tracking-wide uppercase bg-slate-900 text-amber-400 px-2 py-0.5 rounded">VAKIFBANK OPTİK</span>
+                                <span class="text-[11px] font-semibold text-slate-500">Vakıfbank Matematik Sınavı (30 Soru • 3-4-5p • Boş +1p)</span>
+                            </div>
+                            <div class="mt-1.5 flex items-baseline gap-2">
+                                <span class="text-xs font-bold text-slate-600">ÖĞRENCİ (#${studentId}):</span>
+                                <span class="text-sm font-extrabold text-slate-900 border-b border-dotted border-slate-400 pr-4">${escapeHtml(studentName)}</span>
+                            </div>
+                        </div>
+                        <div class="text-right">
+                            <div class="text-[9px] font-bold text-slate-500 uppercase tracking-wider mb-1">OTOMATİK KİMLİK KODU</div>
+                            <div class="flex items-center gap-0.5 justify-end" title="Öğrenci ID: ${studentId}">
+                                <span class="id-bit-box filled"></span>
+                                ${binaryBits.map(bit => `<span class="id-bit-box ${bit === '1' ? 'filled' : ''}"></span>`).join('')}
+                            </div>
+                        </div>
+                    </div>
+
+                    <div class="grid grid-cols-3 gap-4 flex-1 pt-2.5 items-center">
+                        ${[0, 1, 2].map(colIdx => {
+                            const startQ = colIdx * 10 + 1;
+                            const ptsLabel = colIdx === 0 ? '3p' : (colIdx === 1 ? '4p' : '5p');
+                            let rowsHtml = '';
+                            for (let r = 0; r < 10; r++) {
+                                const qNum = startQ + r;
+                                rowsHtml += `
+                                    <div class="flex items-center justify-between py-0.5">
+                                        <span class="text-[9.5px] font-bold text-slate-700 w-5 text-right mr-1.5">${qNum}.</span>
+                                        <div class="flex items-center gap-1.5">
+                                            ${['A', 'B', 'C', 'D', 'E'].map(opt => `<span class="omr-bubble">${opt}</span>`).join('')}
+                                        </div>
+                                    </div>
+                                `;
+                            }
+                            return `
+                                <div class="bg-slate-50/70 border border-slate-200 rounded-md px-2.5 py-1.5">
+                                    <div class="text-[9px] font-bold text-slate-500 flex justify-between border-b border-slate-200 pb-0.5 mb-1">
+                                        <span>SORU ${startQ}-${startQ + 9}</span>
+                                        <span>${ptsLabel}</span>
+                                    </div>
+                                    ${rowsHtml}
+                                </div>
+                            `;
+                        }).join('')}
+                    </div>
+
+                    <div class="flex items-center justify-between text-[9px] text-slate-400 pt-1 border-t border-slate-100">
+                        <span>Köşelerdeki 4 siyah kareyi kapatmayınız.</span>
+                        <span>Vakıfbank Optik Değerlendirme Sistemi • Form #${studentId}</span>
+                    </div>
+                `;
+                container.appendChild(sheet);
+            });
+        }
+
+        let torchEnabled = false;
+        async function startCamera() {
+            if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+                showToast('Bu tarayıcıda canlı kamera desteklenmiyor. Fotoğraf Yükle veya Örnek Simülasyon kullanabilirsiniz.', 'warning');
+                return;
+            }
+            try {
+                stopCamera();
+                videoStream = await navigator.mediaDevices.getUserMedia({
+                    video: { facingMode: { ideal: 'environment' }, width: { ideal: 1280 }, height: { ideal: 720 } },
+                    audio: false
+                });
+                const video = document.getElementById('camera-video');
+                if (video) {
+                    video.srcObject = videoStream;
+                    await video.play();
+                }
+                showToast('Kamera açıldı. Formu hizalayıp okutabilirsiniz.', 'success');
+            } catch (err) {
+                console.warn('Kamera açılamadı:', err);
+                showToast('Kamera izni verilmedi veya cihaz kamerasına erişilemedi.', 'error');
+            }
+        }
+
+        function stopCamera() {
+            torchEnabled = false;
+            if (videoStream) {
+                videoStream.getTracks().forEach(track => track.stop());
+                videoStream = null;
+            }
+            const video = document.getElementById('camera-video');
+            if (video) {
+                video.srcObject = null;
+            }
+        }
+
+        function captureAndProcess() {
+            const video = document.getElementById('camera-video');
+            if (!video || !video.videoWidth || !video.videoHeight) {
+                showToast('Önce kamerayı açın veya Fotoğraf Yükle / Örnek Simülasyon kullanın.', 'warning');
+                return;
+            }
+            const capCanvas = document.getElementById('capture-canvas');
+            capCanvas.width = video.videoWidth;
+            capCanvas.height = video.videoHeight;
+            capCanvas.getContext('2d').drawImage(video, 0, 0);
+
+            lastCapturedImage = document.createElement('canvas');
+            lastCapturedImage.width = capCanvas.width;
+            lastCapturedImage.height = capCanvas.height;
+            lastCapturedImage.getContext('2d').drawImage(capCanvas, 0, 0);
+
+            processOpticalImage(lastCapturedImage);
+        }
+
+        function handleImageUpload(event) {
+            const file = event.target.files && event.target.files[0];
+            if (!file) return;
+            const img = new Image();
+            img.onload = () => {
+                const tempCanvas = document.createElement('canvas');
+                tempCanvas.width = img.width;
+                tempCanvas.height = img.height;
+                tempCanvas.getContext('2d').drawImage(img, 0, 0);
+
+                lastCapturedImage = tempCanvas;
+                processOpticalImage(tempCanvas);
+                URL.revokeObjectURL(img.src);
+            };
+            img.src = URL.createObjectURL(file);
+            event.target.value = '';
+        }
+
+        async function toggleTorch() {
+            if (!videoStream) {
+                showToast('Önce kamerayı açmalısınız.', 'warning');
+                return;
+            }
+            const track = videoStream.getVideoTracks()[0];
+            if (!track || !track.getCapabilities) {
+                showToast('Bu cihazda tarayıcı üzerinden flaş kontrolü desteklenmiyor.', 'warning');
+                return;
+            }
+            const caps = track.getCapabilities();
+            if (!caps.torch) {
+                showToast('Kameranızda flaş desteği bulunamadı.', 'warning');
+                return;
+            }
+            try {
+                torchEnabled = !torchEnabled;
+                await track.applyConstraints({ advanced: [{ torch: torchEnabled }] });
+                showToast(torchEnabled ? 'Flaş açıldı.' : 'Flaş kapatıldı.', 'info');
+            } catch (e) {
+                showToast('Flaş açılamadı.', 'warning');
+            }
+        }
+
+        // Galeriden Tekli veya Çoklu Fotoğraf Yükleme (Seri Okuma)
+        async function handleBatchImageUpload(event) {
+            const files = Array.from(event.target.files || []);
+            if (files.length === 0) return;
+
+            if (files.length === 1) {
+                handleImageUpload(event);
+                return;
+            }
+
+            showToast(`${files.length} optik form seri olarak okunuyor...`, 'info');
+            let processedCount = 0;
+
+            for (const file of files) {
+                await new Promise(resolve => {
+                    const img = new Image();
+                    img.onload = () => {
+                      try {
+                        const tempCanvas = document.createElement('canvas');
+                        tempCanvas.width = img.width;
+                        tempCanvas.height = img.height;
+                        tempCanvas.getContext('2d').drawImage(img, 0, 0);
+
+                        const W = 800, H = 555;
+                        const procCanvas = document.createElement('canvas');
+                        procCanvas.width = W;
+                        procCanvas.height = H;
+                        const corners = detectFourCorners(tempCanvas);
+                        warpPerspective(tempCanvas, procCanvas, corners);
+
+                        const imgData = procCanvas.getContext('2d').getImageData(0, 0, W, H);
+                        const thresholdPercent = parseInt(document.getElementById('threshold-slider').value, 10);
+                        const studentIdx = readStudentIdBits(imgData, W, H);
+                        const detected = readBubblesFromWarped(imgData, W, H, thresholdPercent);
+
+                        const activeStudents = getAttendingStudents();
+                        if (studentIdx < 0 || studentIdx >= activeStudents.length) {
+                            processedCount++;
+                            resolve();
+                            return;
+                        }
+                        const studentName = activeStudents[studentIdx];
+                        const stats = calculateExamScore(detected);
+
+                        const existingIdx = results.findIndex(r => r.name.toLowerCase() === studentName.toLowerCase());
+                        const record = {
+                            id: Date.now() + processedCount,
+                            year: activeYear,
+                            studentIndex: studentIdx,
+                            name: studentName,
+                            answers: detected,
+                            ...stats
+                        };
+                        if (existingIdx !== -1) results[existingIdx] = record;
+                        else results.push(record);
+
+                        processedCount++;
+                        resolve();
+                      } catch (err) {
+                        console.warn('Toplu optik form atlandı:', file.name, err);
+                        processedCount++;
+                        resolve();
+                      }
+                    };
+                    img.onerror = () => { processedCount++; resolve(); };
+                    img.src = URL.createObjectURL(file);
+                });
+            }
+
+            saveToStorage();
+            renderYearSelector();
+            renderResultsTable();
+            event.target.value = '';
+            showToast(`${processedCount} form işlendi. Kimliği doğrulanan formlar kaydedildi; okunamayanlar atlandı.`, processedCount ? 'success' : 'warning');
+            switchTab('results');
+        }
+
+        // Okunan Formu Doğrudan Cevap Anahtarı Olarak Kaydet
+        function saveAsAnswerKeyFromScan() {
+            const validCount = currentDetectedAnswers.filter(a => a && a !== 'MULTI').length;
+            if (validCount < 20) {
+                showToast(`Dikkat: Sadece ${validCount}/30 soru işaretli görünüyor. Eksikleri ekrandan tamamlayıp tekrar basın.`, 'warning');
+                return;
+            }
+            for (let i = 0; i < 30; i++) {
+                if (currentDetectedAnswers[i] && currentDetectedAnswers[i] !== 'MULTI') {
+                    answerKey[i] = currentDetectedAnswers[i];
+                }
+            }
+            saveToStorage();
+            results = results.map(r => ({ ...r, ...calculateExamScore(r.answers) }));
+            saveToStorage();
+            renderResultsTable();
+            showToast('Okunan form yeni CEVAP ANAHTARI olarak kaydedildi!', 'success');
+        }
+
+        // Görüntüyü perspektif düzeltip baloncukları okuyan ana fonksiyon
+        function processOpticalImage(sourceCanvas) {
+            const W = 800, H = 555;
+            const procCanvas = document.getElementById('processed-canvas');
+            procCanvas.width = W;
+            procCanvas.height = H;
+            try {
+                const corners = detectFourCorners(sourceCanvas);
+                warpPerspective(sourceCanvas, procCanvas, corners);
+                const ctx = procCanvas.getContext('2d', { willReadFrequently: true });
+                const imgData = ctx.getImageData(0, 0, W, H);
+                const thresholdPercent = parseInt(document.getElementById('threshold-slider').value, 10) || 38;
+                const studentIdx = readStudentIdBits(imgData, W, H);
+                currentDetectedAnswers = readBubblesFromWarped(imgData, W, H, thresholdPercent);
+                populateVerificationUI(studentIdx);
+                drawVerificationOverlay();
+                if (studentIdx < 0) {
+                    showToast('Öğrenci kodu okunamadı. Kaydetmeden önce doğru öğrenciyi listeden kendiniz seçin.', 'warning');
+                } else {
+                    showToast('Optik form okundu. Sonuçları kontrol edip kaydedin.', 'success');
+                }
+            } catch (err) {
+                console.error('Optik okuma hatası:', err);
+                currentDetectedAnswers = new Array(30).fill(null);
+                showToast(err && err.message ? err.message : 'Form okunamadı. Dört köşe karesinin tamamı görünür olacak şekilde tekrar çekin.', 'error');
+            }
+        }
+
+        function reprocessWithThreshold() {
+            const val = document.getElementById('threshold-slider').value;
+            document.getElementById('threshold-val').textContent = `%${val}`;
+            if (lastCapturedImage) processOpticalImage(lastCapturedImage);
+        }
+
+        // Dört siyah hizalama karesini yoğunluk merkezleriyle bulur.
+        // Eksik işaret varsa tahmini koordinat kullanmak yerine okumayı durdurur.
+        function detectFourCorners(canvas) {
+            const sw = canvas.width, sh = canvas.height;
+            if (!sw || !sh) throw new Error('Görüntü boş. Lütfen fotoğrafı yeniden çekin.');
+            const ctx = canvas.getContext('2d', { willReadFrequently: true });
+            const data = ctx.getImageData(0, 0, sw, sh).data;
+            let lumSum = 0, lumCount = 0;
+            const sampleStep = Math.max(1, Math.floor(Math.min(sw, sh) / 300));
+            for (let y = 0; y < sh; y += sampleStep) {
+                for (let x = 0; x < sw; x += sampleStep) {
+                    const i = (y * sw + x) * 4;
+                    lumSum += data[i] * .299 + data[i+1] * .587 + data[i+2] * .114;
+                    lumCount++;
+                }
+            }
+            const threshold = Math.min(145, (lumSum / Math.max(1, lumCount)) * .62);
+            const radius = Math.max(5, Math.round(Math.min(sw, sh) * .018));
+            const step = Math.max(1, Math.floor(Math.min(sw, sh) / 500));
+
+            function locate(x0, x1, y0, y1) {
+                let best = null, bestScore = -1;
+                for (let y = y0 + radius; y < y1 - radius; y += step) {
+                    for (let x = x0 + radius; x < x1 - radius; x += step) {
+                        let dark = 0, total = 0;
+                        for (let dy = -radius; dy <= radius; dy += Math.max(2, step * 2)) {
+                            for (let dx = -radius; dx <= radius; dx += Math.max(2, step * 2)) {
+                                const i = ((y + dy) * sw + (x + dx)) * 4;
+                                const l = data[i] * .299 + data[i+1] * .587 + data[i+2] * .114;
+                                if (l < threshold) dark++;
+                                total++;
+                            }
+                        }
+                        const score = dark / Math.max(1, total);
+                        if (score > bestScore) { bestScore = score; best = {x, y}; }
+                    }
+                }
+                if (!best || bestScore < .42) return null;
+                // En iyi adayın çevresindeki koyu piksellerin ağırlık merkezi kare merkezini verir.
+                let sx = 0, sy = 0, n = 0;
+                const r = Math.round(radius * 1.35);
+                for (let y = Math.max(0, best.y-r); y <= Math.min(sh-1, best.y+r); y += step) {
+                    for (let x = Math.max(0, best.x-r); x <= Math.min(sw-1, best.x+r); x += step) {
+                        const i = (y * sw + x) * 4;
+                        const l = data[i] * .299 + data[i+1] * .587 + data[i+2] * .114;
+                        if (l < threshold) { sx += x; sy += y; n++; }
+                    }
+                }
+                if (n < 8) return null;
+                return { x: sx/n, y: sy/n };
+            }
+
+            const mx = Math.floor(sw * .42), my = Math.floor(sh * .42);
+            const padX = Math.floor(sw * .01), padY = Math.floor(sh * .01);
+            const tl = locate(padX, mx, padY, my);
+            const tr = locate(sw-mx, sw-padX, padY, my);
+            const bl = locate(padX, mx, sh-my, sh-padY);
+            const br = locate(sw-mx, sw-padX, sh-my, sh-padY);
+            if (!tl || !tr || !bl || !br) {
+                throw new Error('Dört köşe işaretinin tamamı bulunamadı. Formun köşelerini kapatmayın; kâğıdın tamamını kadraja alın ve tekrar çekin.');
+            }
+            if (tl.x >= tr.x || bl.x >= br.x || tl.y >= bl.y || tr.y >= br.y) {
+                throw new Error('Formun köşe işaretleri doğru sırada algılanamadı. Fotoğrafı daha dik açıdan çekin.');
+            }
+            return { tl, tr, bl, br };
+        }
+
+        // Dört köşeyi, form üzerindeki işaretlerin gerçek basılı konumlarına eşleyen homografi.
+        function warpPerspective(srcCanvas, dstCanvas, corners) {
+            const sw = srcCanvas.width, sh = srcCanvas.height;
+            const dw = dstCanvas.width, dh = dstCanvas.height;
+            const srcData = srcCanvas.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, sw, sh).data;
+            const dstCtx = dstCanvas.getContext('2d');
+            const dstImg = dstCtx.createImageData(dw, dh), out = dstImg.data;
+            // Siyah kare merkezleri: 190x132 mm formda (6.75 mm, 6.75 mm) ve simetrikleri.
+            const fx = 6.75 / 190, fy = 6.75 / 132;
+            const dest = [
+                {u:fx*dw, v:fy*dh, ...corners.tl},
+                {u:(1-fx)*dw, v:fy*dh, ...corners.tr},
+                {u:fx*dw, v:(1-fy)*dh, ...corners.bl},
+                {u:(1-fx)*dw, v:(1-fy)*dh, ...corners.br}
+            ];
+            // H: hedef pikselden kaynak görüntüye ters perspektif dönüşümü.
+            const A = [];
+            dest.forEach(({u,v,x,y}) => {
+                A.push([u,v,1,0,0,0,-u*x,-v*x,x]);
+                A.push([0,0,0,u,v,1,-u*y,-v*y,y]);
+            });
+            for (let col=0; col<8; col++) {
+                let pivot=col;
+                for (let r=col+1; r<8; r++) if (Math.abs(A[r][col])>Math.abs(A[pivot][col])) pivot=r;
+                if (Math.abs(A[pivot][col])<1e-10) throw new Error('Perspektif düzeltme hesaplanamadı. Fotoğrafı yeniden çekin.');
+                [A[col],A[pivot]]=[A[pivot],A[col]];
+                const div=A[col][col]; for(let j=col;j<9;j++) A[col][j]/=div;
+                for(let r=0;r<8;r++) if(r!==col) { const k=A[r][col]; for(let j=col;j<9;j++) A[r][j]-=k*A[col][j]; }
+            }
+            const h=A.map(row=>row[8]);
+            for (let y=0; y<dh; y++) {
+                for (let x=0; x<dw; x++) {
+                    const den=h[6]*x+h[7]*y+1;
+                    const sx=(h[0]*x+h[1]*y+h[2])/den;
+                    const sy=(h[3]*x+h[4]*y+h[5])/den;
+                    const di=(y*dw+x)*4;
+                    if (sx<0 || sy<0 || sx>=sw-1 || sy>=sh-1) {
+                        out[di]=out[di+1]=out[di+2]=255; out[di+3]=255; continue;
+                    }
+                    const x0=Math.floor(sx), y0=Math.floor(sy), dx=sx-x0, dy=sy-y0;
+                    const i00=(y0*sw+x0)*4, i10=i00+4, i01=i00+sw*4, i11=i01+4;
+                    for(let c=0;c<3;c++) {
+                        const top=srcData[i00+c]*(1-dx)+srcData[i10+c]*dx;
+                        const bot=srcData[i01+c]*(1-dx)+srcData[i11+c]*dx;
+                        out[di+c]=top*(1-dy)+bot*dy;
+                    }
+                    out[di+3]=255;
+                }
+            }
+            dstCtx.putImageData(dstImg,0,0);
+        }
+
+        // Üstteki 6 Bitlik Öğrenci ID Kodunu Oku
+        function readStudentIdBits(imgData, W, H) {
+            const activeStudents = getAttendingStudents();
+            try {
+                const data = imgData.data;
+                const yPos = Math.round(H * 0.115);
+                const startX = Math.round(W * 0.725);
+                const endX = Math.round(W * 0.905);
+                const stepX = (endX - startX) / 7;
+
+                const sampleDarkness = (cx, cy) => {
+                    let sum = 0, cnt = 0;
+                    for (let dy = -3; dy <= 3; dy++) {
+                        for (let dx = -3; dx <= 3; dx++) {
+                            const i = ((cy + dy) * W + (cx + dx)) * 4;
+                            sum += (data[i] * 0.299 + data[i+1] * 0.587 + data[i+2] * 0.114);
+                            cnt++;
+                        }
+                    }
+                    return cnt ? sum / cnt : 255;
+                };
+
+                const refDark = sampleDarkness(Math.round(startX), yPos);
+                const refLight = sampleDarkness(Math.round(startX - stepX * 1.5), yPos);
+                const midThreshold = (refDark + refLight) / 2;
+
+                let bitStr = '';
+                for (let b = 1; b <= 6; b++) {
+                    const bx = Math.round(startX + b * stepX);
+                    const lum = sampleDarkness(bx, yPos);
+                    bitStr += (lum < midThreshold) ? '1' : '0';
+                }
+
+                const parsedId = parseInt(bitStr, 2);
+                if (parsedId >= 1 && parsedId <= activeStudents.length) {
+                    return parsedId - 1;
+                }
+            } catch (e) {
+                console.warn('ID okuma atlandı:', e);
+            }
+            return -1;
+        }
+
+        // Baloncukların Merkez Koordinatlarını Hesapla
+        function getBubbleCoordinates(W, H) {
+            const coords = [];
+            const options = ['A', 'B', 'C', 'D', 'E'];
+
+            const colRanges = [
+                { xStart: 0.155, xEnd: 0.322 },
+                { xStart: 0.448, xEnd: 0.615 },
+                { xStart: 0.742, xEnd: 0.909 }
+            ];
+
+            const yStart = 0.312;
+            const yEnd = 0.875;
+
+            for (let q = 0; q < 30; q++) {
+                const colIdx = Math.floor(q / 10);
+                const rowIdx = q % 10;
+                const col = colRanges[colIdx];
+                const y = Math.round(H * (yStart + (rowIdx / 9) * (yEnd - yStart)));
+
+                const qBubbles = options.map((opt, optIdx) => {
+                    const x = Math.round(W * (col.xStart + (optIdx / 4) * (col.xEnd - col.xStart)));
+                    return { opt, x, y };
+                });
+                coords.push(qBubbles);
+            }
+            return coords;
+        }
+
+        // 30 Sorunun Baloncuk Koyuluğunu Analiz Et
+        function readBubblesFromWarped(imgData, W, H, thresholdPercent) {
+            const data = imgData.data;
+            const coords = getBubbleCoordinates(W, H);
+            const radius = 6;
+            const detected = [];
+
+            coords.forEach(qBubbles => {
+                const scores = qBubbles.map(b => {
+                    let sumLum = 0;
+                    let cnt = 0;
+                    for (let dy = -radius; dy <= radius; dy++) {
+                        for (let dx = -radius; dx <= radius; dx++) {
+                            if (dx * dx + dy * dy <= radius * radius) {
+                                const px = b.x + dx;
+                                const py = b.y + dy;
+                                if (px >= 0 && px < W && py >= 0 && py < H) {
+                                    const i = (py * W + px) * 4;
+                                    sumLum += (data[i] * 0.299 + data[i+1] * 0.587 + data[i+2] * 0.114);
+                                    cnt++;
+                                }
+                            }
+                        }
+                    }
+                    const avgLum = sumLum / cnt;
+                    const darkness = ((255 - avgLum) / 255) * 100;
+                    return { opt: b.opt, darkness };
+                });
+
+                const sorted = [...scores].sort((a, b) => b.darkness - a.darkness);
+                const darkest = sorted[0];
+                const secondDarkest = sorted[1];
+                const lightestAvg = (sorted[2].darkness + sorted[3].darkness + sorted[4].darkness) / 3;
+
+                const diffFromBlank = darkest.darkness - lightestAvg;
+                const secondDiff = secondDarkest.darkness - lightestAvg;
+
+                const requiredContrast = thresholdPercent * 0.45;
+
+                if (diffFromBlank < requiredContrast) {
+                    detected.push(null);
+                } else if (secondDiff > requiredContrast * 0.85) {
+                    detected.push('MULTI');
+                } else {
+                    detected.push(darkest.opt);
+                }
+            });
+
+            return detected;
+        }
+
+        // Örnek Simülasyon Oku (Kamerasız Hızlı Test İçin)
+        function simulateScan() {
+            const activeStudents = getAttendingStudents();
+            if (activeStudents.length === 0) {
+                showToast('Önce sınava katılan öğrenci ekleyin veya işaretleyin.', 'warning');
+                return;
+            }
+            const W = 800, H = 555;
+            const procCanvas = document.getElementById('processed-canvas');
+            procCanvas.width = W;
+            procCanvas.height = H;
+            const ctx = procCanvas.getContext('2d');
+
+            ctx.fillStyle = '#ffffff';
+            ctx.fillRect(0, 0, W, H);
+            ctx.strokeStyle = '#cbd5e1';
+            ctx.lineWidth = 2;
+            ctx.strokeRect(10, 10, W - 20, H - 20);
+
+            ctx.fillStyle = '#000000';
+            ctx.fillRect(18, 18, 22, 22);
+            ctx.fillRect(W - 40, 18, 22, 22);
+            ctx.fillRect(18, H - 40, 22, 22);
+            ctx.fillRect(W - 40, H - 40, 22, 22);
+
+            const randomStudentIdx = Math.floor(Math.random() * activeStudents.length);
+            const opts = ['A', 'B', 'C', 'D', 'E'];
+            currentDetectedAnswers = answerKey.map((correctOpt, idx) => {
+                const r = Math.random();
+                if (r < 0.65) return correctOpt;
+                if (r < 0.82) return null;
+                return opts[Math.floor(Math.random() * 5)];
+            });
+
+            const coords = getBubbleCoordinates(W, H);
+            coords.forEach((qBubbles, qIdx) => {
+                ctx.fillStyle = '#334155';
+                ctx.font = 'bold 11px Inter, sans-serif';
+                ctx.fillText(`${qIdx + 1}.`, qBubbles[0].x - 24, qBubbles[0].y + 4);
+
+                qBubbles.forEach(b => {
+                    ctx.beginPath();
+                    ctx.arc(b.x, b.y, 9, 0, Math.PI * 2);
+                    if (currentDetectedAnswers[qIdx] === b.opt) {
+                        ctx.fillStyle = '#1e293b';
+                        ctx.fill();
+                    } else {
+                        ctx.strokeStyle = '#64748b';
+                        ctx.lineWidth = 1.5;
+                        ctx.stroke();
+                    }
+                });
+            });
+
+            lastCapturedImage = null;
+            populateVerificationUI(randomStudentIdx);
+            drawVerificationOverlay();
+            showToast(`${activeYear} sınavı için ${activeStudents[randomStudentIdx]} adına örnek okuma simüle edildi.`, 'info');
+        }
+
+        // Doğrulama Ekranını Doldur
+        function populateVerificationUI(selectedStudentIdx) {
+            const activeStudents = getAttendingStudents();
+            document.getElementById('camera-stage').classList.add('hidden');
+            document.getElementById('verification-stage').classList.remove('hidden');
+
+            const select = document.getElementById('verified-student-select');
+            select.innerHTML = (selectedStudentIdx < 0 ? '<option value="-1" selected>Öğrenci kodu okunamadı — öğrenciyi seçin</option>' : '') + activeStudents.map((name, idx) =>
+                `<option value="${idx}" ${idx === selectedStudentIdx ? 'selected' : ''}>#${idx + 1} - ${escapeHtml(name)}</option>`
+            ).join('');
+
+            renderManualAnswersGrid();
+            recalculateCurrentScore();
+        }
+
+        function renderManualAnswersGrid() {
+            const grid = document.getElementById('manual-answers-grid');
+            const options = ['A', 'B', 'C', 'D', 'E'];
+
+            grid.innerHTML = currentDetectedAnswers.map((ans, idx) => {
+                const qNum = idx + 1;
+                const correctOpt = answerKey[idx];
+                const pts = qNum <= 10 ? 3 : (qNum <= 20 ? 4 : 5);
+
+                let statusBadge = '';
+                if (!ans) {
+                    statusBadge = `<span class="text-[10px] font-bold text-amber-600 bg-amber-100 px-1.5 py-0.5 rounded">Boş +1p</span>`;
+                } else if (ans === correctOpt) {
+                    statusBadge = `<span class="text-[10px] font-bold text-emerald-700 bg-emerald-100 px-1.5 py-0.5 rounded">+${pts}p</span>`;
+                } else {
+                    statusBadge = `<span class="text-[10px] font-bold text-rose-700 bg-rose-100 px-1.5 py-0.5 rounded">0p (${correctOpt})</span>`;
+                }
+
+                const btns = options.map(opt => {
+                    const isSelected = ans === opt;
+                    let btnClass = 'bg-white border-slate-300 text-slate-600 hover:bg-slate-100';
+                    if (isSelected) {
+                        btnClass = (opt === correctOpt)
+                            ? 'bg-emerald-600 border-emerald-600 text-white font-bold'
+                            : 'bg-rose-600 border-rose-600 text-white font-bold';
+                    }
+                    return `<button type="button" onclick="toggleManualAnswer(${idx}, '${opt}')" class="w-6 h-6 rounded-full border text-[11px] flex items-center justify-center transition ${btnClass}">${opt}</button>`;
+                }).join('');
+
+                return `
+                    <div class="flex items-center justify-between bg-slate-50 border border-slate-200 rounded-lg px-2 py-1.5">
+                        <div class="flex items-center gap-1.5">
+                            <span class="text-xs font-bold text-slate-700 w-5">${qNum}.</span>
+                            <div class="flex items-center gap-1">${btns}</div>
+                        </div>
+                        ${statusBadge}
+                    </div>
+                `;
+            }).join('');
+        }
+
+        function toggleManualAnswer(qIdx, opt) {
+            if (currentDetectedAnswers[qIdx] === opt) {
+                currentDetectedAnswers[qIdx] = null;
+            } else {
+                currentDetectedAnswers[qIdx] = opt;
+            }
+            renderManualAnswersGrid();
+            recalculateCurrentScore();
+            drawVerificationOverlay();
+        }
+
+        function drawVerificationOverlay() {
+            const canvas = document.getElementById('processed-canvas');
+            const ctx = canvas.getContext('2d');
+            const W = canvas.width;
+            const H = canvas.height;
+            const coords = getBubbleCoordinates(W, H);
+
+            coords.forEach((qBubbles, qIdx) => {
+                const userAns = currentDetectedAnswers[qIdx];
+                const correctOpt = answerKey[qIdx];
+
+                qBubbles.forEach(b => {
+                    if (userAns === b.opt) {
+                        ctx.beginPath();
+                        ctx.arc(b.x, b.y, 11, 0, Math.PI * 2);
+                        ctx.lineWidth = 3;
+                        ctx.strokeStyle = (userAns === correctOpt) ? '#10b981' : '#f43f5e';
+                        ctx.stroke();
+                    } else if (!userAns && b.opt === correctOpt) {
+                        ctx.beginPath();
+                        ctx.arc(b.x, b.y, 10, 0, Math.PI * 2);
+                        ctx.lineWidth = 2;
+                        ctx.strokeStyle = '#f59e0b';
+                        ctx.stroke();
+                    }
+                });
+            });
+        }
+
+        // Puan Hesaplama Motoru (1-10: 3p, 11-20: 4p, 21-30: 5p, Boş: +1p)
+        function calculateExamScore(answersArr) {
+            let correct = 0;
+            let wrong = 0;
+            let blank = 0;
+            let score = 0;
+
+            answersArr.forEach((ans, idx) => {
+                const qNum = idx + 1;
+                const questionPoints = qNum <= 10 ? 3 : (qNum <= 20 ? 4 : 5);
+                const correctOpt = answerKey[idx];
+
+                if (!ans) {
+                    blank++;
+                    score += 1;
+                } else if (ans === correctOpt) {
+                    correct++;
+                    score += questionPoints;
+                } else {
+                    wrong++;
+                    score += 0;
+                }
+            });
+
+            return { correct, wrong, blank, score };
+        }
+
+        function recalculateCurrentScore() {
+            const stats = calculateExamScore(currentDetectedAnswers);
+            document.getElementById('verify-correct').textContent = stats.correct;
+            document.getElementById('verify-wrong').textContent = stats.wrong;
+            document.getElementById('verify-blank').textContent = stats.blank;
+            document.getElementById('verify-score').textContent = stats.score;
+            return stats;
+        }
+
+        function saveVerifiedResult() {
+            const activeStudents = getAttendingStudents();
+            const studentIdx = parseInt(document.getElementById('verified-student-select').value, 10);
+            if (!Number.isInteger(studentIdx) || studentIdx < 0 || studentIdx >= activeStudents.length) {
+                showToast('Öğrenci kodu doğrulanmadı. Lütfen doğru öğrenciyi listeden seçin.', 'warning');
+                return;
+            }
+            const studentName = activeStudents[studentIdx];
+            const stats = recalculateCurrentScore();
+
+            const existingIdx = results.findIndex(r => r.name.toLowerCase() === studentName.toLowerCase());
+            const record = {
+                id: Date.now(),
+                year: activeYear,
+                studentIndex: studentIdx,
+                name: studentName,
+                answers: [...currentDetectedAnswers],
+                correct: stats.correct,
+                wrong: stats.wrong,
+                blank: stats.blank,
+                score: stats.score
+            };
+
+            if (existingIdx !== -1) {
+                results[existingIdx] = record;
+                showToast(`${activeYear} — ${studentName} sonucu güncellendi (${stats.score} Puan).`, 'success');
+            } else {
+                results.push(record);
+                showToast(`${activeYear} — ${studentName} kaydedildi (${stats.score} Puan).`, 'success');
+            }
+
+            saveToStorage();
+            renderYearSelector();
+            renderResultsTable();
+            resetScanner();
+        }
+
+        function resetScanner() {
+            document.getElementById('verification-stage').classList.add('hidden');
+            document.getElementById('camera-stage').classList.remove('hidden');
+            lastCapturedImage = null;
+        }
+
+        // =========================================================
+        // BÖLÜM 3: SONUÇ TABLOSU, SIRALAMA & PDF / EXCEL İNDİRME
+        // =========================================================
+        function renderResultsTable() {
+            results.sort((a, b) => {
+                if (b.score !== a.score) return b.score - a.score;
+                return b.correct - a.correct;
+            });
+
+            document.getElementById('scanned-count-badge').textContent = `${results.length} Okunan`;
+            document.getElementById('tab-result-count').textContent = results.length;
+            document.getElementById('stat-total-students').textContent = results.length;
+
+            const tbody = document.getElementById('results-table-body');
+            if (results.length === 0) {
+                document.getElementById('stat-max-score').textContent = '-';
+                document.getElementById('stat-avg-score').textContent = '-';
+                tbody.innerHTML = `
+                    <tr>
+                        <td colspan="7" class="py-10 text-center text-slate-400 text-sm">
+                            Henüz okunmuş bir optik form yok. <b>"2. Kamera Oku"</b> sekmesinden kağıtları taramaya başlayabilirsiniz.
+                        </td>
+                    </tr>
+                `;
+                return;
+            }
+
+            const maxScore = results[0].score;
+            const avgScore = (results.reduce((acc, r) => acc + r.score, 0) / results.length).toFixed(1);
+            document.getElementById('stat-max-score').textContent = `${maxScore} Puan`;
+            document.getElementById('stat-avg-score').textContent = `${avgScore} Puan`;
+
+            tbody.innerHTML = results.map((r, idx) => {
+                const rank = idx + 1;
+                let rankBadge = `<span class="font-bold text-slate-600">${rank}</span>`;
+                if (rank === 1) rankBadge = `<span class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-amber-400 text-white font-extrabold text-xs shadow-xs">1</span>`;
+                if (rank === 2) rankBadge = `<span class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-slate-400 text-white font-extrabold text-xs">2</span>`;
+                if (rank === 3) rankBadge = `<span class="inline-flex items-center justify-center w-6 h-6 rounded-full bg-amber-700 text-white font-extrabold text-xs">3</span>`;
+
+                return `
+                    <tr class="hover:bg-slate-50 transition">
+                        <td class="py-3 px-3 text-center">${rankBadge}</td>
+                        <td class="py-3 px-3 font-bold text-slate-800 whitespace-nowrap">${escapeHtml(r.name)}</td>
+                        <td class="py-3 px-3 text-center font-semibold text-emerald-700">${r.correct}</td>
+                        <td class="py-3 px-3 text-center font-semibold text-rose-700">${r.wrong}</td>
+                        <td class="py-3 px-3 text-center font-semibold text-amber-700">${r.blank}</td>
+                        <td class="py-3 px-3 text-center font-extrabold text-amber-900 bg-amber-50/70 text-base">${r.score}</td>
+                        <td class="py-3 px-3 text-right">
+                            <div class="inline-flex flex-wrap justify-end items-center gap-1.5">
+                                <button onclick="shareStudentToWhatsApp(${idx})" class="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 active:scale-95 text-white font-bold rounded-lg text-xs inline-flex items-center gap-1 shadow-xs transition" title="Karne PDF ve Sonucu WhatsApp ile Gönder">
+                                    <i data-lucide="send" class="w-3.5 h-3.5"></i>
+                                    <span>WhatsApp Gönder</span>
+                                </button>
+                                <button onclick="exportSingleStudentPDF(${idx})" class="px-2.5 py-1.5 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 font-bold rounded-lg text-xs inline-flex items-center gap-1 transition" title="Bireysel Karne PDF İndir">
+                                    <i data-lucide="file-down" class="w-3.5 h-3.5"></i>
+                                    <span>Karne PDF</span>
+                                </button>
+                                <button onclick="openDetailModal(${idx})" class="p-1.5 text-slate-500 hover:text-blue-600 hover:bg-blue-50 rounded-lg transition" title="Soru Detayı">
+                                    <i data-lucide="eye" class="w-4 h-4"></i>
+                                </button>
+                                <button onclick="deleteResult(${idx})" class="p-1.5 text-slate-500 hover:text-rose-600 hover:bg-rose-50 rounded-lg transition" title="Sil">
+                                    <i data-lucide="trash-2" class="w-4 h-4"></i>
+                                </button>
+                            </div>
+                        </td>
+                    </tr>
+                `;
+            }).join('');
+
+            lucide.createIcons();
+        }
+
+        function trToAscii(str) {
+            const map = { 'ğ':'g', 'Ğ':'G', 'ü':'u', 'Ü':'U', 'ş':'s', 'Ş':'S', 'ı':'i', 'İ':'I', 'ö':'o', 'Ö':'O', 'ç':'c', 'Ç':'C' };
+            return String(str).replace(/[ğĞüÜşŞıİöÖçÇ]/g, m => map[m] || m);
+        }
+
+        function exportResultsPDF() {
+            if (results.length === 0) {
+                showToast('PDF oluşturmak için en az 1 sonuç bulunmalıdır.', 'warning');
+                return;
+            }
+
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF('p', 'mm', 'a4');
+
+            doc.setFillColor(245, 158, 11);
+            doc.rect(0, 0, 210, 28, 'F');
+
+            doc.setFontSize(15);
+            doc.setFont(undefined, 'bold');
+            doc.setTextColor(15, 23, 42);
+            doc.text('VAKIFBANK MATEMATIK SINAVI - SONUC SIRALAMASI', 14, 13);
+
+            doc.setFontSize(9.5);
+            doc.setFont(undefined, 'normal');
+            const dateStr = new Date().toLocaleDateString('tr-TR');
+            doc.text(`Tarih: ${dateStr}  |  Toplam Ogrenci: ${results.length}  |  Puanlama: 3-4-5 Puan, Bos +1 Puan`, 14, 21);
+
+            const tableRows = results.map((r, i) => [
+                i + 1,
+                trToAscii(r.name),
+                r.correct,
+                r.wrong,
+                r.blank,
+                `${r.score} Puan`
+            ]);
+
+            doc.autoTable({
+                startY: 34,
+                head: [['Sira', 'Ogrenci Adi Soyadi', 'Dogru', 'Yanlis', 'Bos', 'Toplam Puan']],
+                body: tableRows,
+                theme: 'grid',
+                headStyles: { fillColor: [15, 23, 42], textColor: [251, 191, 36], fontStyle: 'bold', halign: 'center' },
+                columnStyles: {
+                    0: { halign: 'center', cellWidth: 16 },
+                    1: { halign: 'left', fontStyle: 'bold' },
+                    2: { halign: 'center', cellWidth: 22 },
+                    3: { halign: 'center', cellWidth: 22 },
+                    4: { halign: 'center', cellWidth: 22 },
+                    5: { halign: 'center', cellWidth: 32, fontStyle: 'bold' }
+                },
+                styles: { fontSize: 10, cellPadding: 3 }
+            });
+
+            doc.save('Vakifbank_Matematik_Sinav_Sonuclari.pdf');
+            showToast('Genel sıralama PDF raporu indirildi!', 'success');
+        }
+
+        function drawStudentReportCardPage(doc, r, rank, totalStudents) {
+            const dateStr = new Date().toLocaleDateString('tr-TR');
+            const cleanName = trToAscii(r.name).toUpperCase();
+
+            doc.setFillColor(15, 23, 42);
+            doc.rect(0, 0, 210, 26, 'F');
+            doc.setFillColor(245, 158, 11);
+            doc.rect(0, 26, 210, 3, 'F');
+
+            doc.setFontSize(14);
+            doc.setFont(undefined, 'bold');
+            doc.setTextColor(251, 191, 36);
+            doc.text('VAKIFBANK MATEMATIK SINAVI', 14, 12);
+
+            doc.setFontSize(10);
+            doc.setTextColor(255, 255, 255);
+            doc.text('BIREYSEL SINAV DEGERLENDIRME KARNESI', 14, 20);
+
+            doc.setFontSize(9);
+            doc.setTextColor(203, 213, 225);
+            doc.text(`Tarih: ${dateStr}`, 196, 12, { align: 'right' });
+            doc.text('Tam Puan: 120', 196, 20, { align: 'right' });
+
+            doc.setFillColor(248, 250, 252);
+            doc.setDrawColor(203, 213, 225);
+            doc.roundedRect(14, 34, 182, 26, 2, 2, 'FD');
+
+            doc.setFontSize(9);
+            doc.setTextColor(100, 116, 139);
+            doc.text('OGRENCI ADI SOYADI:', 19, 42);
+
+            doc.setFontSize(13);
+            doc.setFont(undefined, 'bold');
+            doc.setTextColor(15, 23, 42);
+            doc.text(cleanName, 19, 50);
+
+            doc.setFontSize(9.5);
+            doc.setFont(undefined, 'normal');
+            doc.setTextColor(71, 85, 105);
+            doc.text(`Basari Sirasi: ${rank} / ${totalStudents}`, 19, 56);
+
+            const boxes = [
+                { label: 'DOGRU', val: String(r.correct), bg: [236, 253, 245], fg: [4, 120, 87], x: 112 },
+                { label: 'YANLIS', val: String(r.wrong), bg: [255, 241, 242], fg: [190, 18, 60], x: 133 },
+                { label: 'BOS (+1p)', val: String(r.blank), bg: [255, 251, 235], fg: [180, 83, 9], x: 154 },
+                { label: 'PUAN', val: String(r.score), bg: [245, 158, 11], fg: [15, 23, 42], x: 175 }
+            ];
+
+            boxes.forEach(b => {
+                doc.setFillColor(...b.bg);
+                doc.roundedRect(b.x, 37, 19, 20, 1.5, 1.5, 'F');
+                doc.setFontSize(6.5);
+                doc.setFont(undefined, 'bold');
+                doc.setTextColor(...b.fg);
+                doc.text(b.label, b.x + 9.5, 43, { align: 'center' });
+                doc.setFontSize(12);
+                doc.text(b.val, b.x + 9.5, 52, { align: 'center' });
+            });
+
+            const buildHalfRows = (startIdx, endIdx) => {
+                const rows = [];
+                for (let i = startIdx; i < endIdx; i++) {
+                    const qNum = i + 1;
+                    const qVal = qNum <= 10 ? 3 : (qNum <= 20 ? 4 : 5);
+                    const ans = r.answers[i];
+                    const corr = answerKey[i];
+                    let status = 'Bos';
+                    let earned = '+1';
+
+                    if (ans === corr) {
+                        status = 'Dogru';
+                        earned = `+${qVal}`;
+                    } else if (ans) {
+                        status = 'Yanlis';
+                        earned = '0';
+                    }
+
+                    rows.push([
+                        `${qNum} (${qVal}p)`,
+                        ans || '-',
+                        corr,
+                        status,
+                        earned
+                    ]);
+                }
+                return rows;
+            };
+
+            const tableConfig = {
+                theme: 'grid',
+                headStyles: { fillColor: [30, 41, 59], textColor: [255, 255, 255], fontSize: 8, halign: 'center', cellPadding: 2 },
+                styles: { fontSize: 8.5, halign: 'center', cellPadding: 2.1 },
+                didParseCell: function(data) {
+                    if (data.section === 'body' && data.column.index === 3) {
+                        const val = data.cell.raw;
+                        if (val === 'Dogru') {
+                            data.cell.styles.textColor = [4, 120, 87];
+                            data.cell.styles.fontStyle = 'bold';
+                        } else if (val === 'Yanlis') {
+                            data.cell.styles.textColor = [190, 18, 60];
+                            data.cell.styles.fontStyle = 'bold';
+                        } else {
+                            data.cell.styles.textColor = [180, 83, 9];
+                        }
+                    }
+                }
+            };
+
+            doc.autoTable({
+                ...tableConfig,
+                startY: 65,
+                margin: { left: 14, right: 108 },
+                head: [['Soru', 'Cevap', 'Anahtar', 'Durum', 'Puan']],
+                body: buildHalfRows(0, 15)
+            });
+
+            doc.autoTable({
+                ...tableConfig,
+                startY: 65,
+                margin: { left: 108, right: 14 },
+                head: [['Soru', 'Cevap', 'Anahtar', 'Durum', 'Puan']],
+                body: buildHalfRows(15, 30)
+            });
+
+            doc.setFontSize(8);
+            doc.setFont(undefined, 'normal');
+            doc.setTextColor(148, 163, 184);
+            doc.text('Vakifbank Optik Degerlendirme Sistemi tarafindan otomatik olusturulmustur.', 105, 286, { align: 'center' });
+        }
+
+        function exportSingleStudentPDF(idx) {
+            const r = results[idx];
+            if (!r) return;
+
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF('p', 'mm', 'a4');
+            drawStudentReportCardPage(doc, r, idx + 1, results.length);
+
+            const safeFileName = trToAscii(r.name).replace(/\s+/g, '_');
+            doc.save(`${safeFileName}_Karne.pdf`);
+            showToast(`${r.name} bireysel sınav karnesi indirildi!`, 'success');
+        }
+
+        function buildParentWhatsappMessage(r, rank, totalStudents) {
+            const templateEl = document.getElementById('whatsapp-template-input');
+            const rawTemplate = (templateEl && templateEl.value.trim()) ? templateEl.value : DEFAULT_WA_TEMPLATE;
+            return rawTemplate
+                .replace(/\{AD_SOYAD\}/g, r.name)
+                .replace(/\{PUAN\}/g, r.score)
+                .replace(/\{SIRA\}/g, rank)
+                .replace(/\{TOPLAM\}/g, totalStudents)
+                .replace(/\{DOGRU\}/g, r.correct)
+                .replace(/\{YANLIS\}/g, r.wrong)
+                .replace(/\{BOS\}/g, r.blank);
+        }
+
+        function copyTextFallback(text) {
+            try {
+                const ta = document.createElement('textarea');
+                ta.value = text;
+                ta.style.position = 'fixed';
+                ta.style.opacity = '0';
+                document.body.appendChild(ta);
+                ta.select();
+                document.execCommand('copy');
+                document.body.removeChild(ta);
+            } catch (e) {
+                console.warn('Pano kopyalama atlandı:', e);
+            }
+        }
+
+        async function shareStudentToWhatsApp(idx) {
+            const r = results[idx];
+            if (!r) return;
+
+            const rank = idx + 1;
+            const total = results.length;
+            const messageText = buildParentWhatsappMessage(r, rank, total);
+            const safeFileName = `${trToAscii(r.name).replace(/\s+/g, '_')}_Karne.pdf`;
+
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF('p', 'mm', 'a4');
+            drawStudentReportCardPage(doc, r, rank, total);
+            const pdfBlob = doc.output('blob');
+            const pdfFile = new File([pdfBlob], safeFileName, { type: 'application/pdf' });
+
+            if (navigator.canShare && navigator.canShare({ files: [pdfFile] })) {
+                try {
+                    await navigator.share({
+                        files: [pdfFile],
+                        title: 'Vakıfbank Matematik Sınavı Karnesi',
+                        text: messageText
+                    });
+                    showToast(`${r.name} karnesi paylaşıma hazır!`, 'success');
+                    return;
+                } catch (err) {
+                    if (err && err.name === 'AbortError') {
+                        return;
+                    }
+                    console.warn('Web Share API geri dönüşü:', err);
+                }
+            }
+
+            doc.save(safeFileName);
+            copyTextFallback(messageText);
+            showToast('Karne PDF indirildi ve mesaj panoya kopyalandı! Açılan WhatsApp ekranından dosyayı ekleyebilirsiniz.', 'info');
+
+            const waUrl = `https://api.whatsapp.com/send?text=${encodeURIComponent(messageText)}`;
+            window.open(waUrl, '_blank', 'noopener,noreferrer');
+        }
+
+        function exportAllIndividualPDFs() {
+            if (results.length === 0) {
+                showToast('Karne oluşturmak için en az 1 okunmuş öğrenci olmalıdır.', 'warning');
+                return;
+            }
+
+            const { jsPDF } = window.jspdf;
+            const doc = new jsPDF('p', 'mm', 'a4');
+
+            results.forEach((r, idx) => {
+                if (idx > 0) doc.addPage();
+                drawStudentReportCardPage(doc, r, idx + 1, results.length);
+            });
+
+            doc.save('Vakifbank_Tum_Ogrenci_Karneleri.pdf');
+            showToast(`${results.length} öğrencinin bireysel karnesi tek PDF olarak indirildi!`, 'success');
+        }
+
+        function exportResultsExcel() {
+            if (results.length === 0) {
+                showToast('Excel oluşturmak için en az 1 sonuç bulunmalıdır.', 'warning');
+                return;
+            }
+
+            const rows = [
+                ['Sıra', 'Öğrenci Adı Soyadı', 'Doğru Sayısı', 'Yanlış Sayısı', 'Boş Sayısı', 'Toplam Puan'],
+                ...results.map((r, i) => [i + 1, r.name, r.correct, r.wrong, r.blank, r.score])
+            ];
+
+            const ws = XLSX.utils.aoa_to_sheet(rows);
+            const wb = XLSX.utils.book_new();
+            XLSX.utils.book_append_sheet(wb, ws, 'Vakifbank_Sinav_Sonuclari');
+            XLSX.writeFile(wb, 'Vakifbank_Matematik_Sonuclar.xlsx');
+            showToast('Excel sonuç tablosu indirildi!', 'success');
+        }
+
+        function exportBackupJSON() {
+            const backupData = {
+                app: 'Vakifbank Optik Değerlendirme Sistemi',
+                exportedAt: new Date().toISOString(),
+                activeYear,
+                students: getAttendingStudents(),
+                studentRecords,
+                yearlyExamStore,
+                answerKey,
+                results
+            };
+            const blob = new Blob([JSON.stringify(backupData, null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `Vakifbank_Sinav_Yedek_${activeYear}_${new Date().toISOString().slice(0,10)}.json`;
+            a.click();
+            URL.revokeObjectURL(url);
+            showToast('Tüm yılları içeren yedek dosyası indirildi!', 'success');
+        }
+
+        function importBackupJSON(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const parsed = JSON.parse(e.target.result);
+                    if (!Array.isArray(parsed.results) && !parsed.yearlyExamStore) {
+                        throw new Error('Geçersiz yedek formatı');
+                    }
+                    if (Array.isArray(parsed.studentRecords) && parsed.studentRecords.length > 0) {
+                        studentRecords = parsed.studentRecords;
+                    } else if (Array.isArray(parsed.students) && parsed.students.length > 0) {
+                        studentRecords = parsed.students.map(n => ({ name: String(n), attending: true }));
+                    }
+                    renderStudentsTextarea();
+                    renderStudentManagementList();
+                    renderOpticalForms();
+
+                    if (parsed.yearlyExamStore && typeof parsed.yearlyExamStore === 'object') {
+                        yearlyExamStore = createEmptyYearStore();
+                        EXAM_YEARS.forEach(y => {
+                            if (parsed.yearlyExamStore[y]) {
+                                yearlyExamStore[y] = {
+                                    answerKey: Array.isArray(parsed.yearlyExamStore[y].answerKey) && parsed.yearlyExamStore[y].answerKey.length === 30
+                                        ? parsed.yearlyExamStore[y].answerKey
+                                        : [...DEFAULT_ANSWER_KEY],
+                                    results: Array.isArray(parsed.yearlyExamStore[y].results) ? parsed.yearlyExamStore[y].results : []
+                                };
+                            }
+                        });
+                    }
+                    if (parsed.activeYear && EXAM_YEARS.includes(Number(parsed.activeYear))) {
+                        activeYear = Number(parsed.activeYear);
+                    }
+                    if (Array.isArray(parsed.answerKey) && parsed.answerKey.length === 30) {
+                        answerKey = parsed.answerKey;
+                    } else if (yearlyExamStore[activeYear]) {
+                        answerKey = [...yearlyExamStore[activeYear].answerKey];
+                    }
+                    if (Array.isArray(parsed.results)) {
+                        results = parsed.results;
+                    } else if (yearlyExamStore[activeYear]) {
+                        results = [...yearlyExamStore[activeYear].results];
+                    }
+
+                    saveToStorage();
+                    renderYearSelector();
+                    renderResultsTable();
+                    showToast(`${activeYear} ve kayıtlı yılların verileri başarıyla yüklendi!`, 'success');
+                } catch (err) {
+                    showToast('Yedek dosyası okunamadı. Lütfen geçerli bir .json yedek dosyası seçin.', 'error');
+                }
+                event.target.value = '';
+            };
+            reader.readAsText(file);
+        }
+
+        // =========================================================
+        // BÖLÜM 3.5: 2016+ ÇOKLU YIL DEĞERLENDİRME & GRAFİKLER
+        // =========================================================
+        function openMultiYearAnalytics() {
+            saveToStorage();
+            const modal = document.getElementById('multi-year-modal');
+            modal.classList.remove('hidden');
+
+            const yearSummaries = EXAM_YEARS.map(yr => {
+                const yrResults = (yearlyExamStore[yr] && Array.isArray(yearlyExamStore[yr].results)) ? yearlyExamStore[yr].results : [];
+                const count = yrResults.length;
+                const max = count > 0 ? Math.max(...yrResults.map(r => r.score)) : null;
+                const avg = count > 0 ? Number((yrResults.reduce((acc, r) => acc + r.score, 0) / count).toFixed(1)) : null;
+                return { year: yr, count, max, avg };
+            });
+
+            // Özet Tablosu
+            const tbody = document.getElementById('multi-year-summary-body');
+            tbody.innerHTML = yearSummaries.map(s => `
+                <tr class="${s.year === activeYear ? 'bg-amber-50/70' : 'hover:bg-slate-50'}">
+                    <td class="py-2.5 px-3 font-extrabold text-slate-900">${s.year} ${s.year === activeYear ? '<span class="text-[10px] bg-amber-400 text-slate-950 px-1.5 py-0.5 rounded ml-1">Aktif</span>' : ''}</td>
+                    <td class="py-2.5 px-3 text-center font-semibold text-slate-700">${s.count}</td>
+                    <td class="py-2.5 px-3 text-center font-bold text-emerald-700">${s.max !== null ? s.max + ' Puan' : '-'}</td>
+                    <td class="py-2.5 px-3 text-center font-bold text-amber-700">${s.avg !== null ? s.avg + ' Puan' : '-'}</td>
+                    <td class="py-2.5 px-3 text-right">
+                        <button type="button" onclick="closeMultiYearModal(); selectExamYear(${s.year}); switchTab('results');" class="text-xs font-bold text-slate-900 bg-slate-200 hover:bg-amber-400 px-2.5 py-1 rounded-lg transition">
+                            Yıla Git
+                        </button>
+                    </td>
+                </tr>
+            `).join('');
+
+            // Yıllara Göre Ortalama & En Yüksek Grafik
+            const avgCtx = document.getElementById('yearly-averages-chart').getContext('2d');
+            if (yearlyAvgChartInstance) {
+                yearlyAvgChartInstance.destroy();
+            }
+            if (window.Chart) {
+                yearlyAvgChartInstance = new Chart(avgCtx, {
+                    type: 'bar',
+                    data: {
+                        labels: yearSummaries.map(s => String(s.year)),
+                        datasets: [
+                            {
+                                label: 'Sınıf Ortalaması',
+                                data: yearSummaries.map(s => s.avg),
+                                backgroundColor: 'rgba(245, 158, 11, 0.85)',
+                                borderColor: 'rgb(217, 119, 6)',
+                                borderWidth: 1,
+                                borderRadius: 6
+                            },
+                            {
+                                label: 'En Yüksek Puan',
+                                data: yearSummaries.map(s => s.max),
+                                backgroundColor: 'rgba(15, 23, 42, 0.85)',
+                                borderColor: 'rgb(15, 23, 42)',
+                                borderWidth: 1,
+                                borderRadius: 6
+                            }
+                        ]
+                    },
+                    options: {
+                        responsive: true,
+                        maintainAspectRatio: false,
+                        scales: {
+                            y: { beginAtZero: true, max: 120 }
+                        }
+                    }
+                });
+            }
+
+            // Öğrenci Seçici Doldur & Trend Grafiği Çiz
+            const studentSelect = document.getElementById('analytics-student-select');
+            const allNamesSet = new Set(studentRecords.map(s => s.name));
+            EXAM_YEARS.forEach(yr => {
+                const yrResults = (yearlyExamStore[yr] && yearlyExamStore[yr].results) || [];
+                yrResults.forEach(r => allNamesSet.add(r.name));
+            });
+            const allNames = Array.from(allNamesSet);
+            studentSelect.innerHTML = allNames.length > 0
+                ? allNames.map(n => `<option value="${escapeHtml(n)}">${escapeHtml(n)}</option>`).join('')
+                : `<option value="">Öğrenci bulunamadı</option>`;
+
+            renderStudentTrendChart();
+            lucide.createIcons();
+        }
+
+        function renderStudentTrendChart() {
+            const select = document.getElementById('analytics-student-select');
+            const canvas = document.getElementById('student-trend-chart');
+            if (!select || !canvas || !window.Chart) return;
+
+            const chosenName = select.value;
+            const scoresByYear = EXAM_YEARS.map(yr => {
+                const yrResults = (yearlyExamStore[yr] && yearlyExamStore[yr].results) || [];
+                const found = yrResults.find(r => r.name.toLowerCase() === chosenName.toLowerCase());
+                return found ? found.score : null;
+            });
+
+            const ctx = canvas.getContext('2d');
+            if (studentTrendChartInstance) {
+                studentTrendChartInstance.destroy();
+            }
+
+            studentTrendChartInstance = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: EXAM_YEARS.map(String),
+                    datasets: [{
+                        label: `${chosenName || 'Öğrenci'} Puanı`,
+                        data: scoresByYear,
+                        spanGaps: true,
+                        borderColor: 'rgb(16, 185, 129)',
+                        backgroundColor: 'rgba(16, 185, 129, 0.2)',
+                        borderWidth: 3,
+                        pointRadius: 5,
+                        pointBackgroundColor: 'rgb(15, 23, 42)',
+                        tension: 0.25
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    scales: {
+                        y: { beginAtZero: true, max: 120 }
+                    }
+                }
+            });
+        }
+
+        function closeMultiYearModal() {
+            document.getElementById('multi-year-modal').classList.add('hidden');
+        }
+
+        // =========================================================
+        // BÖLÜM 4: CEVAP ANAHTARI & ÖĞRENCİ KARNE MODALLARI
+        // =========================================================
+        function openKeyModal() {
+            const grid = document.getElementById('answer-key-grid');
+            const options = ['A', 'B', 'C', 'D', 'E'];
+
+            const renderBlock = (start, end, title) => {
+                let html = `<div class="border border-slate-200 rounded-xl p-2.5 space-y-1.5 bg-slate-50"><div class="font-bold text-slate-700 text-center pb-1 border-b border-slate-200">${title}</div>`;
+                for (let i = start; i <= end; i++) {
+                    const current = answerKey[i - 1];
+                    const optsHtml = options.map(o =>
+                        `<button onclick="updateAnswerKey(${i - 1}, '${o}')" class="w-6 h-6 rounded-full font-bold transition ${current === o ? 'bg-orange-600 text-white' : 'bg-white border border-slate-300 text-slate-600 hover:bg-slate-100'}">${o}</button>`
+                    ).join('');
+                    html += `<div class="flex items-center justify-between"><span class="font-bold text-slate-600 w-6">${i}.</span><div class="flex gap-1">${optsHtml}</div></div>`;
+                }
+                html += `</div>`;
+                return html;
+            };
+
+            grid.innerHTML =
+                renderBlock(1, 10, '1-10. Sorular (3 Puan)') +
+                renderBlock(11, 20, '11-20. Sorular (4 Puan)') +
+                renderBlock(21, 30, '21-30. Sorular (5 Puan)');
+
+            document.getElementById('key-modal').classList.remove('hidden');
+            lucide.createIcons();
+        }
+
+        function deleteResult(idx) {
+            const removed = results.splice(idx, 1);
+            saveToStorage();
+            renderResultsTable();
+            if (removed[0]) {
+                showToast(`${removed[0].name} sonucu silindi.`, 'info');
+            }
+        }
+
+        function clearAllResults() {
+            if (results.length === 0) return;
+            results = [];
+            saveToStorage();
+            renderResultsTable();
+            showToast('Tüm sınav sonuçları temizlendi.', 'info');
+        }
+
+        async function handleAnswerKeyPDFUpload(event) {
+            const file = event.target.files[0];
+            if (!file) return;
+
+            if (!window.pdfjsLib) {
+                showToast('PDF okuyucu kütüphanesi henüz yüklenmedi, lütfen tekrar deneyin.', 'error');
+                return;
+            }
+
+            try {
+                showToast('PDF taranıyor, lütfen bekleyin...', 'info');
+                const arrayBuffer = await file.arrayBuffer();
+                const pdf = await pdfjsLib.getDocument({ data: arrayBuffer }).promise;
+
+                const targetPageNum = pdf.numPages;
+                const page = await pdf.getPage(targetPageNum);
+                const textContent = await page.getTextContent();
+
+                const items = textContent.items.map(it => it.str.trim()).filter(Boolean);
+                const fullText = items.join(' ');
+
+                const extractedMap = {};
+
+                const pairRegex = /\b([1-9]|[12][0-9]|30)\s*[\.\)\-\|\:]?\s*([A-E])\b/g;
+                let match;
+                while ((match = pairRegex.exec(fullText)) !== null) {
+                    const qNum = parseInt(match[1], 10);
+                    const opt = match[2].toUpperCase();
+                    if (qNum >= 1 && qNum <= 30 && !extractedMap[qNum]) {
+                        extractedMap[qNum] = opt;
+                    }
+                }
+
+                if (Object.keys(extractedMap).length < 25) {
+                    for (let i = 0; i < items.length - 1; i++) {
+                        const qCandidate = parseInt(items[i].replace(/[^\d]/g, ''), 10);
+                        const optCandidate = items[i + 1].replace(/[^A-Ea-e]/g, '').toUpperCase();
+                        if (qCandidate >= 1 && qCandidate <= 30 && optCandidate.length === 1) {
+                            extractedMap[qCandidate] = optCandidate;
+                        }
+                    }
+                }
+
+                const foundCount = Object.keys(extractedMap).length;
+                if (foundCount === 0) {
+                    showToast('PDF sayfasında metin tabanlı cevap anahtarı bulunamadı (Görsel/taranmış PDF olabilir). Lütfen şıkları elle işaretleyin.', 'error');
+                    event.target.value = '';
+                    return;
+                }
+
+                for (let q = 1; q <= 30; q++) {
+                    if (extractedMap[q]) {
+                        answerKey[q - 1] = extractedMap[q];
+                    }
+                }
+
+                saveToStorage();
+                results = results.map(r => ({ ...r, ...calculateExamScore(r.answers) }));
+                saveToStorage();
+                renderResultsTable();
+                openKeyModal();
+
+                if (foundCount === 30) {
+                    showToast(`Harika! PDF'in ${targetPageNum}. sayfasından 30 sorunun tamamı başarıyla yüklendi!`, 'success');
+                } else {
+                    showToast(`PDF'den ${foundCount}/30 soru okundu. Eksik kalanları tablodan kontrol edebilirsiniz.`, 'warning');
+                }
+            } catch (err) {
+                console.error('PDF okuma hatası:', err);
+                showToast('PDF dosyası okunurken bir hata oluştu.', 'error');
+            }
+
+            event.target.value = '';
+        }
+
+        function updateAnswerKey(idx, opt) {
+            answerKey[idx] = opt;
+            saveToStorage();
+            results = results.map(r => {
+                const stats = calculateExamScore(r.answers);
+                return { ...r, ...stats };
+            });
+            saveToStorage();
+            renderResultsTable();
+            openKeyModal();
+        }
+
+        function resetDefaultAnswerKey() {
+            answerKey = [...DEFAULT_ANSWER_KEY];
+            saveToStorage();
+            results = results.map(r => ({ ...r, ...calculateExamScore(r.answers) }));
+            saveToStorage();
+            renderResultsTable();
+            openKeyModal();
+            showToast('Vakıfbank Matematik Sınavı cevap anahtarı geri yüklendi.', 'success');
+        }
+
+        function closeKeyModal() {
+            document.getElementById('key-modal').classList.add('hidden');
+        }
+
+        function openDetailModal(idx) {
+            const r = results[idx];
+            if (!r) return;
+            document.getElementById('detail-student-name').textContent = `${r.name} — Bireysel Karne`;
+            document.getElementById('detail-student-summary').textContent =
+                `Sıra: ${idx + 1}/${results.length} | Doğru: ${r.correct} | Yanlış: ${r.wrong} | Boş: ${r.blank} | Toplam Puan: ${r.score}`;
+
+            const pdfBtn = document.getElementById('detail-pdf-btn');
+            pdfBtn.onclick = () => exportSingleStudentPDF(idx);
+
+            const waBtn = document.getElementById('detail-wa-btn');
+            waBtn.onclick = () => shareStudentToWhatsApp(idx);
+
+            const list = document.getElementById('detail-questions-list');
+            list.innerHTML = r.answers.map((ans, qIdx) => {
+                const qNum = qIdx + 1;
+                const correctOpt = answerKey[qIdx];
+                const pts = qNum <= 10 ? 3 : (qNum <= 20 ? 4 : 5);
+
+                let style = 'bg-amber-50 border-amber-200 text-amber-800';
+                let label = `Boş (+1p) [Cevap: ${correctOpt}]`;
+                if (ans === correctOpt) {
+                    style = 'bg-emerald-50 border-emerald-200 text-emerald-800';
+                    label = `${ans} ✓ (+${pts}p)`;
+                } else if (ans) {
+                    style = 'bg-rose-50 border-rose-200 text-rose-800';
+                    label = `${ans} ✗ (Doğru: ${correctOpt})`;
+                }
+
+                return `
+                    <div class="border rounded-lg p-2 flex items-center justify-between ${style}">
+                        <span class="font-bold">${qNum}.</span>
+                        <span class="font-semibold">${label}</span>
+                    </div>
+                `;
+            }).join('');
+
+            document.getElementById('detail-modal').classList.remove('hidden');
+        }
+
+        function closeDetailModal() {
+            document.getElementById('detail-modal').classList.add('hidden');
+        }
+
+        function escapeHtml(text) {
+            const div = document.createElement('div');
+            div.textContent = text;
+            return div.innerHTML;
+        }
+
+        function downloadAppHTML() {
+            const fullHtml = '<!DOCTYPE html>\n' + document.documentElement.outerHTML;
+            const blob = new Blob([fullHtml], { type: 'text/html;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = 'index.html';
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+            showToast('index.html dosyası İndirilenler klasörüne kaydedildi!', 'success');
+        }
+    </script>
+</body>
+</html>
